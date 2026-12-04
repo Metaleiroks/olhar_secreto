@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import {
@@ -13,17 +13,26 @@ import {
 import type {
   Cartao,
   ConfiguracaoCasamento,
+  Evento,
   QuizPergunta,
   QuizResposta,
 } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
+import {
+  buildEventUrl,
+  checkEventAvailability,
+  resolveEventoAndConfig,
+} from '../lib/eventoScope';
 import { POINTS_PER_QUIZ_HIT } from '../lib/ranking';
 import { GuestBottomNav, LAST_CARD_CODE_KEY } from '../components/GuestBottomNav';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 const QUIZ_LOCAL_PLAYED_KEY = 'missao_casamento_quiz_played';
 
 export function QuizPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [perguntas, setPerguntas] = useState<QuizPergunta[]>([]);
 
@@ -41,23 +50,30 @@ export function QuizPage() {
   const loadData = useCallback(async () => {
     try {
       const lastCode = localStorage.getItem(LAST_CARD_CODE_KEY)?.trim() || '';
-      const [cfg, qRes, cardRes] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase
-          .from('quiz_perguntas')
-          .select('*')
-          .order('ordem', { ascending: true }),
-        lastCode
-          ? supabase
-              .from('cartoes')
-              .select('*')
-              .ilike('codigo', lastCode)
-              .limit(1)
-              .maybeSingle()
-          : Promise.resolve({ data: null }),
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
+      setConfig(cfg);
+
+      let quizQ = supabase
+        .from('quiz_perguntas')
+        .select('*')
+        .order('ordem', { ascending: true });
+      if (ev?.id) {
+        quizQ = quizQ.eq('evento_id', ev.id);
+      }
+
+      let cardQ = lastCode
+        ? supabase.from('cartoes').select('*').ilike('codigo', lastCode)
+        : null;
+      if (cardQ && ev?.id) {
+        cardQ = cardQ.eq('evento_id', ev.id);
+      }
+
+      const [qRes, cardRes] = await Promise.all([
+        quizQ,
+        cardQ ? cardQ.limit(1).maybeSingle() : Promise.resolve({ data: null }),
       ]);
 
-      setConfig(cfg);
       setPerguntas((qRes.data ?? []) as QuizPergunta[]);
 
       const loadedCard = (cardRes.data as Cartao | null) ?? null;
@@ -93,7 +109,7 @@ export function QuizPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -121,6 +137,7 @@ export function QuizPage() {
           nome_convidado: nome,
           acertos: finalHits,
           pontos_ganhos: pontos,
+          evento_id: evento?.id ?? null,
         })
         .select()
         .single();
@@ -174,11 +191,20 @@ export function QuizPage() {
         <p className="font-editorial mt-3 text-xl italic text-warmgray">
           Preparando o Quiz do Casal...
         </p>
-        <GuestBottomNav />
+        <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
       </div>
     );
   }
 
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'quiz_cofre',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
+  }
+
+  const eventSlug = evento?.slug ?? slug;
   const currentQuestion = perguntas[currentIdx];
   const progressPct =
     perguntas.length > 0
@@ -228,7 +254,7 @@ export function QuizPage() {
 
             {cartao && (
               <Link
-                to={`/m/${cartao.codigo}`}
+                to={buildEventUrl(eventSlug, `/m/${cartao.codigo}`)}
                 className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-olive px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-white hover:bg-olive-hover"
               >
                 Voltar às minhas missões
@@ -297,7 +323,7 @@ export function QuizPage() {
 
             {cartao && (
               <Link
-                to={`/m/${cartao.codigo}`}
+                to={buildEventUrl(eventSlug, `/m/${cartao.codigo}`)}
                 className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-olive px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-white hover:bg-olive-hover"
               >
                 Voltar às Missões &amp; Ranking
@@ -367,7 +393,7 @@ export function QuizPage() {
         ) : null}
       </div>
 
-      <GuestBottomNav />
+      <GuestBottomNav slug={eventSlug} modulos={evento?.modulos_ativos} />
     </div>
   );
 }

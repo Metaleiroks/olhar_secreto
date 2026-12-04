@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   Armchair,
   ArrowLeft,
@@ -10,26 +10,37 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import type { Assistente, ConfiguracaoCasamento, Convidado, Mesa } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import type {
+  Assistente,
+  ConfiguracaoCasamento,
+  Convidado,
+  Evento,
+  Mesa,
+} from '../types/database';
+import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
+import {
+  buildEventUrl,
+  checkEventAvailability,
+  resolveEventoAndConfig,
+} from '../lib/eventoScope';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 const ADMIN_ROLE_KEY = 'missao_casamento_admin_role';
+const ADMIN_EVENT_ID_KEY = 'missao_casamento_selected_evento_id';
 const ADMIN_ASSISTANT_ID_KEY = 'missao_casamento_assistant_id';
 const RECEPCAO_AUTH_KEY = 'missao_casamento_recepcao_ok';
 
 export function MesasPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [assistentes, setAssistentes] = useState<Assistente[]>([]);
   const [convidados, setConvidados] = useState<Convidado[]>([]);
   const [mesas, setMesas] = useState<Mesa[]>([]);
   const [search, setSearch] = useState('');
 
-  const [receptionMode, setReceptionMode] = useState(() => {
-    if (sessionStorage.getItem(RECEPCAO_AUTH_KEY) === '1') return true;
-    const role = sessionStorage.getItem(ADMIN_ROLE_KEY);
-    return role === 'noivos' || role === 'cerimonialista' || role === 'recepcao';
-  });
+  const [receptionMode, setReceptionMode] = useState(false);
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
@@ -37,20 +48,37 @@ export function MesasPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, gRes, mRes, aRes] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase.from('convidados').select('*').order('nome', { ascending: true }),
-        supabase.from('mesas').select('*').order('nome', { ascending: true }),
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
+      setConfig(cfg);
+
+      let gQ = supabase.from('convidados').select('*').order('nome', { ascending: true });
+      let mQ = supabase.from('mesas').select('*').order('nome', { ascending: true });
+      if (ev?.id) {
+        gQ = gQ.eq('evento_id', ev.id);
+        mQ = mQ.eq('evento_id', ev.id);
+      }
+
+      const [gRes, mRes, aRes] = await Promise.all([
+        gQ,
+        mQ,
         supabase.from('assistentes').select('*').eq('ativo', true),
       ]);
-      setConfig(cfg);
       setConvidados((gRes.data ?? []) as Convidado[]);
       setMesas((mRes.data ?? []) as Mesa[]);
       const activeAssistants = (aRes.data ?? []) as Assistente[];
       setAssistentes(activeAssistants);
+
+      const scopeKey = ev?.id ? `${RECEPCAO_AUTH_KEY}_${ev.id}` : RECEPCAO_AUTH_KEY;
       const savedRole = sessionStorage.getItem(ADMIN_ROLE_KEY);
+      const savedEventoId = sessionStorage.getItem(ADMIN_EVENT_ID_KEY);
       const savedAssistantId = sessionStorage.getItem(ADMIN_ASSISTANT_ID_KEY);
-      if (savedRole === 'assistente' && savedAssistantId) {
+
+      if (sessionStorage.getItem(scopeKey) === '1' || savedRole === 'cerimonialista') {
+        setReceptionMode(true);
+      } else if (savedRole === 'noivos' && (!ev?.id || savedEventoId === ev.id)) {
+        setReceptionMode(true);
+      } else if (savedRole === 'assistente' && savedAssistantId) {
         const assistant = activeAssistants.find((a) => a.id === savedAssistantId);
         if (assistant?.permissoes?.includes('recepcao')) {
           setReceptionMode(true);
@@ -61,7 +89,7 @@ export function MesasPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -105,16 +133,18 @@ export function MesasPage() {
     e.preventDefault();
     const entered = pinInput.trim();
     const allowed = [
-      (config.pin_admin || '1234').trim(),
-      (config.pin_cerimonialista || '').trim(),
-      (config.pin_recepcao || '').trim(),
+      (evento?.pin_noivos || config.pin_admin || '').trim(),
+      (evento?.pin_cerimonialista || config.pin_cerimonialista || '').trim(),
+      (evento?.pin_recepcao || config.pin_recepcao || '').trim(),
+      (config.pin_assessoria || '9999').trim(),
       ...assistentes
         .filter((a) => a.ativo && a.pin && a.permissoes?.includes('recepcao'))
         .map((a) => a.pin.trim()),
     ].filter(Boolean);
 
     if (allowed.includes(entered)) {
-      sessionStorage.setItem(RECEPCAO_AUTH_KEY, '1');
+      const scopeKey = evento?.id ? `${RECEPCAO_AUTH_KEY}_${evento.id}` : RECEPCAO_AUTH_KEY;
+      sessionStorage.setItem(scopeKey, '1');
       setReceptionMode(true);
       setShowPinModal(false);
       setPinInput('');
@@ -171,12 +201,20 @@ export function MesasPage() {
     );
   }
 
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'convidados_mesas',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
+  }
+
   return (
     <div className="min-h-[100dvh] pb-14">
       <div className="mx-auto max-w-2xl px-5 pt-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
-            to="/"
+            to={buildEventUrl(evento?.slug ?? slug, '')}
             className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-card px-3.5 py-1.5 text-xs font-medium text-warmgray hover:text-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -191,7 +229,10 @@ export function MesasPage() {
               <button
                 type="button"
                 onClick={() => {
-                  sessionStorage.removeItem(RECEPCAO_AUTH_KEY);
+                  const scopeKey = evento?.id
+                    ? `${RECEPCAO_AUTH_KEY}_${evento.id}`
+                    : RECEPCAO_AUTH_KEY;
+                  sessionStorage.removeItem(scopeKey);
                   setReceptionMode(false);
                 }}
                 className="text-xs text-warmgray underline hover:text-ink"

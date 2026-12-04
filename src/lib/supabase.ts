@@ -19,8 +19,9 @@ export const BUCKET_MIDIAS = 'midias-casamento';
 export const DEFAULT_CONFIG: ConfiguracaoCasamento = {
   id: 1,
   nomes_noivos: 'Vitória & Luis',
-  data_casamento: '2026',
+  data_casamento: '2028',
   pin_admin: '1234',
+  pin_assessoria: '9999',
   pin_cerimonialista: '5678',
   pin_recepcao: '2222',
   pin_dj: '3333',

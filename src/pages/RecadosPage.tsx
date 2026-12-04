@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import {
@@ -11,14 +12,15 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import type { ConfiguracaoCasamento } from '../types/database';
+import type { ConfiguracaoCasamento, Evento } from '../types/database';
 import {
   DEFAULT_CONFIG,
-  fetchWeddingConfig,
   supabase,
   uploadMediaToBucket,
 } from '../lib/supabase';
+import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
 import { GuestBottomNav } from '../components/GuestBottomNav';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 const MAX_AUDIO_SECONDS = 30;
 
@@ -43,6 +45,9 @@ function getAudioExtension(mimeType: string): string {
 }
 
 export function RecadosPage() {
+  const { slug } = useParams<{ slug?: string }>();
+  const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [nomeConvidado, setNomeConvidado] = useState('');
   const [mensagem, setMensagem] = useState('');
@@ -65,7 +70,13 @@ export function RecadosPage() {
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    fetchWeddingConfig().then(setConfig).catch(console.error);
+    resolveEventoAndConfig(slug)
+      .then(({ evento: ev, config: cfg }) => {
+        setEvento(ev);
+        setConfig(cfg);
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
       if (streamRef.current) {
@@ -73,7 +84,7 @@ export function RecadosPage() {
       }
       if (audioUrl) URL.revokeObjectURL(audioUrl);
     };
-  }, [audioUrl]);
+  }, [audioUrl, slug]);
 
   function stopRecordingInternal() {
     if (timerRef.current) {
@@ -188,6 +199,7 @@ export function RecadosPage() {
         nome_convidado: cleanName,
         mensagem: cleanMsg || null,
         url_audio: uploadedAudioUrl,
+        evento_id: evento?.id ?? null,
       });
 
       if (error) throw new Error(error.message);
@@ -216,6 +228,23 @@ export function RecadosPage() {
 
   const formatTimer = (sec: number) =>
     `00:${String(sec).padStart(2, '0')}`;
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center px-6 text-center">
+        <Loader2 className="h-7 w-7 animate-spin text-olive" />
+        <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
+      </div>
+    );
+  }
+
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'quiz_cofre',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
+  }
 
   return (
     <div className="min-h-[100dvh] pb-28">
@@ -383,7 +412,7 @@ export function RecadosPage() {
         )}
       </div>
 
-      <GuestBottomNav />
+      <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
     </div>
   );
 }

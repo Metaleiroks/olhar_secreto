@@ -1,17 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Download, Loader2, Lock, Play } from 'lucide-react';
-import type { ConfiguracaoCasamento, Envio } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import type { ConfiguracaoCasamento, Envio, Evento } from '../types/database';
+import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
+import {
+  buildEventUrl,
+  checkEventAvailability,
+  resolveEventoAndConfig,
+} from '../lib/eventoScope';
 import { downloadEnviosAsZip } from '../lib/zipDownload';
 import { StoriesViewer } from '../components/StoriesViewer';
 import { GuestBottomNav } from '../components/GuestBottomNav';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 type AlbumFilterTab = 'tudo' | 'por_missao' | 'recentes';
 
 export function AlbumPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [activeTab, setActiveTab] = useState<AlbumFilterTab>('tudo');
@@ -23,21 +31,26 @@ export function AlbumPage() {
 
   const loadAlbum = useCallback(async () => {
     try {
-      const [cfg, enviosRes] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase
-          .from('envios')
-          .select('*')
-          .order('criado_em', { ascending: false }),
-      ]);
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
       setConfig(cfg);
+
+      let query = supabase
+        .from('envios')
+        .select('*')
+        .order('criado_em', { ascending: false });
+      if (ev?.id) {
+        query = query.eq('evento_id', ev.id);
+      }
+
+      const enviosRes = await query;
       setEnvios((enviosRes.data ?? []) as Envio[]);
     } catch (err) {
       console.error('Erro ao carregar álbum:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadAlbum();
@@ -105,6 +118,18 @@ export function AlbumPage() {
     );
   }
 
+  const availability = checkEventAvailability(evento, {
+    isAlbum: true,
+    moduleKey: 'missoes_album',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
+  }
+
+  const eventSlug = evento?.slug ?? slug;
+  const homeUrl = buildEventUrl(eventSlug, '');
+
   if (!config.permitir_album_convidados) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center px-5 py-10">
@@ -121,7 +146,7 @@ export function AlbumPage() {
             Continue capturando suas missões!
           </p>
           <Link
-            to="/"
+            to={homeUrl}
             className="mt-6 inline-flex w-full items-center justify-center rounded-2xl bg-olive px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-white transition hover:bg-olive-hover"
           >
             Voltar ao início
@@ -143,7 +168,7 @@ export function AlbumPage() {
         {/* Topo de navegação */}
         <div className="flex items-center justify-between">
           <Link
-            to="/"
+            to={homeUrl}
             className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-card px-3.5 py-1.5 text-xs font-medium text-warmgray transition hover:border-olive/40 hover:text-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -311,7 +336,7 @@ export function AlbumPage() {
           </section>
         )}
       </div>
-      <GuestBottomNav />
+      <GuestBottomNav slug={eventSlug} modulos={evento?.modulos_ativos} />
     </div>
   );
 }

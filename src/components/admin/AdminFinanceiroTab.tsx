@@ -23,6 +23,7 @@ import {
 } from '../../lib/supabase';
 
 interface AdminFinanceiroTabProps {
+  eventoId: string;
   config: ConfiguracaoCasamento;
   fornecedores: Fornecedor[];
   pagamentos: PagamentoParcela[];
@@ -52,6 +53,7 @@ const PAYMENT_STATUSES: StatusPagamentoFornecedor[] = [
 const PARCEL_STATUSES: StatusPagamentoParcela[] = ['Pendente', 'Pago', 'Atrasado'];
 
 export function AdminFinanceiroTab({
+  eventoId,
   config,
   fornecedores,
   pagamentos,
@@ -154,7 +156,9 @@ export function AdminFinanceiroTab({
           .update(payload)
           .eq('id', editingSupplier.id);
       } else {
-        await supabase.from('fornecedores').insert(payload);
+        await supabase
+          .from('fornecedores')
+          .insert({ ...payload, evento_id: eventoId });
       }
       resetSupplierForm();
       await onRefresh();
@@ -186,6 +190,7 @@ export function AdminFinanceiroTab({
         valor: Number(pagValor) || 0,
         data_vencimento: pagVenc.trim(),
         status: pagStatus,
+        evento_id: eventoId,
       });
       if (error) throw error;
       setPagDesc('');

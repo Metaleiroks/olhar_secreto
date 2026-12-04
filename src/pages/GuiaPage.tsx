@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Clock,
@@ -10,15 +11,16 @@ import {
   Phone,
   Shirt,
 } from 'lucide-react';
-import type { ConfiguracaoCasamento, CronogramaItem } from '../types/database';
+import type { ConfiguracaoCasamento, CronogramaItem, Evento } from '../types/database';
 import {
   buildWhatsappUrl,
   DEFAULT_CONFIG,
-  fetchWeddingConfig,
   supabase,
 } from '../lib/supabase';
+import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
 import { GuestBottomNav } from '../components/GuestBottomNav';
 import { WifiCard } from '../components/WifiCard';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 function parseTimeToMinutes(raw: string): number | null {
   const match = (raw || '').trim().match(/^(\d{1,2})[:hH](\d{2})$/);
@@ -30,7 +32,9 @@ function parseTimeToMinutes(raw: string): number | null {
 }
 
 export function GuiaPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [items, setItems] = useState<CronogramaItem[]>([]);
   const [nowMinutes, setNowMinutes] = useState<number>(() => {
@@ -40,22 +44,27 @@ export function GuiaPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, res] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase
-          .from('cronograma')
-          .select('*')
-          .order('ordem', { ascending: true })
-          .order('horario', { ascending: true }),
-      ]);
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
       setConfig(cfg);
+
+      let query = supabase
+        .from('cronograma')
+        .select('*')
+        .order('ordem', { ascending: true })
+        .order('horario', { ascending: true });
+      if (ev?.id) {
+        query = query.eq('evento_id', ev.id);
+      }
+
+      const res = await query;
       setItems((res.data ?? []) as CronogramaItem[]);
     } catch (err) {
       console.error('Erro ao carregar guia:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -146,9 +155,17 @@ export function GuiaPage() {
         <p className="font-editorial mt-3 text-xl italic text-warmgray">
           Carregando guia do evento...
         </p>
-        <GuestBottomNav />
+        <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
       </div>
     );
+  }
+
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'guia_cronograma',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
   }
 
   return (
@@ -399,7 +416,7 @@ export function GuiaPage() {
         )}
       </div>
 
-      <GuestBottomNav />
+      <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
     </div>
   );
 }

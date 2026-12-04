@@ -14,13 +14,18 @@ import type { EquipeDiaMembro, StatusEquipeDia } from '../../types/database';
 import { buildWhatsappUrl, supabase } from '../../lib/supabase';
 
 interface AdminTeamDayTabProps {
+  eventoId: string;
   equipe: EquipeDiaMembro[];
   onRefresh: () => Promise<void>;
 }
 
 const TEAM_STATUSES: StatusEquipeDia[] = ['Confirmado', 'Chegou', 'Faltou'];
 
-export function AdminTeamDayTab({ equipe, onRefresh }: AdminTeamDayTabProps) {
+export function AdminTeamDayTab({
+  eventoId,
+  equipe,
+  onRefresh,
+}: AdminTeamDayTabProps) {
   const [nome, setNome] = useState('');
   const [funcao, setFuncao] = useState('');
   const [telefone, setTelefone] = useState('');
@@ -40,6 +45,7 @@ export function AdminTeamDayTab({ equipe, onRefresh }: AdminTeamDayTabProps) {
         horario_chegada: horarioChegada.trim(),
         status: 'Confirmado',
         observacoes: observacoes.trim(),
+        evento_id: eventoId,
       });
       if (error) throw error;
       setNome('');

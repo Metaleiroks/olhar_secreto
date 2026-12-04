@@ -23,6 +23,7 @@ import type {
 import { supabase } from '../../lib/supabase';
 
 interface AdminGuideTabProps {
+  eventoId: string;
   config: ConfiguracaoCasamento;
   cronograma: CronogramaItem[];
   onConfigSaved: (updated: ConfiguracaoCasamento) => void;
@@ -83,6 +84,7 @@ function buildCalendarTimestamps(
 }
 
 export function AdminGuideTab({
+  eventoId,
   config,
   cronograma,
   onConfigSaved,
@@ -145,7 +147,9 @@ export function AdminGuideTab({
         if (error) throw new Error(error.message);
         setStatusMsg('Momento do cronograma atualizado!');
       } else {
-        const { error } = await supabase.from('cronograma').insert(payload);
+        const { error } = await supabase
+          .from('cronograma')
+          .insert({ ...payload, evento_id: eventoId });
         if (error) throw new Error(error.message);
         setStatusMsg('Momento adicionado ao cronograma!');
       }
@@ -167,7 +171,7 @@ export function AdminGuideTab({
       const existing = new Set(cronograma.map((c) => c.titulo.trim().toLowerCase()));
       const toInsert = PRESET_SCHEDULE.filter(
         (p) => !existing.has(p.titulo.toLowerCase())
-      );
+      ).map((p) => ({ ...p, evento_id: eventoId }));
       if (toInsert.length === 0) {
         setStatusMsg('O roteiro exemplo já está carregado.');
         return;

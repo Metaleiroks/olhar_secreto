@@ -14,6 +14,7 @@ import type { ConfiguracaoCasamento, TarefaCasal } from '../../types/database';
 import { formatCurrencyBRL, supabase } from '../../lib/supabase';
 
 interface AdminContractTasksTabProps {
+  eventoId: string;
   config: ConfiguracaoCasamento;
   tarefas: TarefaCasal[];
   onConfigSaved: (updated: ConfiguracaoCasamento) => void;
@@ -21,6 +22,7 @@ interface AdminContractTasksTabProps {
 }
 
 export function AdminContractTasksTab({
+  eventoId,
   config,
   tarefas,
   onConfigSaved,
@@ -91,6 +93,7 @@ export function AdminContractTasksTab({
         titulo: taskTitle.trim(),
         prazo: taskPrazo.trim(),
         concluida: false,
+        evento_id: eventoId,
       });
       setTaskTitle('');
       setTaskPrazo('');

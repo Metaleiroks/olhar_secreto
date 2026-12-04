@@ -18,15 +18,25 @@ import type {
   CartaoMissao,
   ConfiguracaoCasamento,
   Envio,
+  Evento,
   Missao,
   QuizResposta,
 } from '../types/database';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import {
+  buildEventUrl,
+  checkEventAvailability,
+  fetchEventoById,
+  fetchEventoBySlugOrDefault,
+  LAST_EVENT_SLUG_KEY,
+  mergeConfigWithEvento,
+} from '../lib/eventoScope';
 import { computeLiveRanking } from '../lib/ranking';
 import { flushOfflineQueue, getQueuedCaptures } from '../lib/offlineQueue';
 import { GuestNameModal } from '../components/GuestNameModal';
 import { CaptureModal, type CaptureTarget } from '../components/CaptureModal';
 import { CelebrationScreen } from '../components/CelebrationScreen';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 import {
   GuestBottomNav,
   LAST_CARD_CODE_KEY,
@@ -35,13 +45,14 @@ import {
 const LOCAL_NAME_PREFIX = 'missao_casamento_agente_';
 
 export function SpyCardPage() {
-  const { codigo = '' } = useParams<{ codigo: string }>();
+  const { codigo = '', slug } = useParams<{ codigo: string; slug?: string }>();
   const normalizedCode = codigo.trim().toUpperCase();
 
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState('');
 
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [cartao, setCartao] = useState<Cartao | null>(null);
   const [missoesDoCartao, setMissoesDoCartao] = useState<Missao[]>([]);
@@ -87,29 +98,51 @@ export function SpyCardPage() {
       }
 
       if (!cardRes.data) {
+        const fallbackEv = await fetchEventoBySlugOrDefault(slug);
+        setEvento(fallbackEv);
+        setConfig(mergeConfigWithEvento(cfg, fallbackEv));
         setNotFound(true);
         setLoading(false);
         return;
       }
 
       const loadedCard = cardRes.data as Cartao;
+      const loadedEvento = loadedCard.evento_id
+        ? await fetchEventoById(loadedCard.evento_id)
+        : await fetchEventoBySlugOrDefault(slug);
+
+      if (loadedEvento && typeof window !== 'undefined') {
+        localStorage.setItem(LAST_EVENT_SLUG_KEY, loadedEvento.slug);
+      }
+      setEvento(loadedEvento);
+      setConfig(mergeConfigWithEvento(cfg, loadedEvento));
       setCartao(loadedCard);
       setNotFound(false);
       localStorage.setItem(LAST_CARD_CODE_KEY, loadedCard.codigo);
 
-      // Carrega ligações do cartão + todas as missões relacionadas + envios, cartões e quiz para o ranking
+      // Carrega ligações do cartão + todas as missões relacionadas + envios, cartões e quiz filtrados por evento_id
+      let cardsQ = supabase.from('cartoes').select('*');
+      let enviosQ = supabase
+        .from('envios')
+        .select('*')
+        .order('criado_em', { ascending: false });
+      let quizQ = supabase.from('quiz_respostas').select('*');
+
+      if (loadedEvento?.id) {
+        cardsQ = cardsQ.eq('evento_id', loadedEvento.id);
+        enviosQ = enviosQ.eq('evento_id', loadedEvento.id);
+        quizQ = quizQ.eq('evento_id', loadedEvento.id);
+      }
+
       const [cmRes, allCardsRes, allEnviosRes, quizRes] = await Promise.all([
         supabase
           .from('cartoes_missoes')
           .select('*')
           .eq('cartao_id', loadedCard.id)
           .order('ordem', { ascending: true }),
-        supabase.from('cartoes').select('*'),
-        supabase
-          .from('envios')
-          .select('*')
-          .order('criado_em', { ascending: false }),
-        supabase.from('quiz_respostas').select('*'),
+        cardsQ,
+        enviosQ,
+        quizQ,
       ]);
 
       const cartaoMissoes = (cmRes.data ?? []) as CartaoMissao[];
@@ -154,7 +187,7 @@ export function SpyCardPage() {
     } finally {
       setLoading(false);
     }
-  }, [normalizedCode]);
+  }, [normalizedCode, slug]);
 
   const refreshQueueCount = useCallback(async () => {
     const items = await getQueuedCaptures(normalizedCode);
@@ -291,7 +324,7 @@ export function SpyCardPage() {
             <span className="font-semibold text-ink">{normalizedCode || 'informado'}</span>.
           </p>
           <Link
-            to="/"
+            to={buildEventUrl(evento?.slug ?? slug, '')}
             className="mt-6 inline-flex w-full items-center justify-center rounded-2xl bg-olive px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-white transition hover:bg-olive-hover"
           >
             Digitar outro código
@@ -322,6 +355,14 @@ export function SpyCardPage() {
     );
   }
 
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'missoes_album',
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
+  }
+
+  const eventSlug = evento?.slug ?? slug;
   const totalMain = missoesDoCartao.length || 5;
   const completedCount = completedMissionIds.size;
   const progressPercent = totalMain > 0 ? Math.round((completedCount / totalMain) * 100) : 0;
@@ -346,6 +387,7 @@ export function SpyCardPage() {
         target={captureTarget}
         cartaoId={cartao.id}
         codigoCartao={cartao.codigo}
+        eventoId={evento?.id ?? cartao.evento_id ?? null}
         nomeConvidado={guestDisplayName}
         permitirVideos={config.permitir_videos}
         onClose={() => setCaptureTarget(null)}
@@ -382,6 +424,7 @@ export function SpyCardPage() {
           extrasCount={extraEnvios.length}
           ranking={ranking}
           permitirAlbumConvidados={config.permitir_album_convidados}
+          albumUrl={buildEventUrl(eventSlug, '/album')}
           onBackToMissions={() => {
             setJustUploaded(false);
             setViewMode('missions');
@@ -576,24 +619,26 @@ export function SpyCardPage() {
               <ChevronRight className="h-4 w-4 text-warmgray" />
             </button>
 
-            <Link
-              to="/quiz"
-              className="flex w-full items-center justify-between rounded-2xl border border-hairline bg-card px-4 py-3.5 text-left shadow-editorial transition hover:border-olive/40"
-            >
-              <span className="flex items-center gap-3">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-olive-soft text-olive">
-                  <HelpCircle className="h-4 w-4" strokeWidth={1.8} />
+            {(evento?.modulos_ativos.quiz_cofre ?? true) && (
+              <Link
+                to={buildEventUrl(eventSlug, '/quiz')}
+                className="flex w-full items-center justify-between rounded-2xl border border-hairline bg-card px-4 py-3.5 text-left shadow-editorial transition hover:border-olive/40"
+              >
+                <span className="flex items-center gap-3">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-olive-soft text-olive">
+                    <HelpCircle className="h-4 w-4" strokeWidth={1.8} />
+                  </span>
+                  <span className="text-sm font-medium text-ink">
+                    Quiz do Casal (+25 pts por acerto)
+                  </span>
                 </span>
-                <span className="text-sm font-medium text-ink">
-                  Quiz do Casal (+25 pts por acerto)
-                </span>
-              </span>
-              <ChevronRight className="h-4 w-4 text-warmgray" />
-            </Link>
+                <ChevronRight className="h-4 w-4 text-warmgray" />
+              </Link>
+            )}
 
             {config.permitir_album_convidados && (
               <Link
-                to="/album"
+                to={buildEventUrl(eventSlug, '/album')}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-4 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-ink transition hover:border-olive/40 hover:bg-card"
               >
                 <Images className="h-4 w-4 text-olive" />
@@ -603,7 +648,7 @@ export function SpyCardPage() {
           </footer>
         </motion.main>
       )}
-      <GuestBottomNav />
+      <GuestBottomNav slug={eventSlug} modulos={evento?.modulos_ativos} />
     </div>
   );
 }

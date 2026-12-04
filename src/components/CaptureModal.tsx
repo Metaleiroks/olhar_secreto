@@ -16,6 +16,7 @@ interface CaptureModalProps {
   target: CaptureTarget | null;
   cartaoId: number | string;
   codigoCartao: string;
+  eventoId?: string | null;
   nomeConvidado: string;
   permitirVideos: boolean;
   onClose: () => void;
@@ -27,6 +28,7 @@ export function CaptureModal({
   target,
   cartaoId,
   codigoCartao,
+  eventoId,
   nomeConvidado,
   permitirVideos,
   onClose,
@@ -116,6 +118,7 @@ export function CaptureModal({
         await enqueueOfflineCapture({
           cartaoId,
           codigoCartao,
+          eventoId: eventoId ?? null,
           missaoId: target.missao ? target.missao.id : null,
           tituloMissao,
           nomeConvidado,
@@ -160,6 +163,7 @@ export function CaptureModal({
           url_midia: publicUrl,
           tipo_midia: mediaType,
           legenda: legenda.trim() || null,
+          evento_id: eventoId ?? null,
         });
 
         if (insertErr) throw new Error(insertErr.message);
@@ -171,6 +175,7 @@ export function CaptureModal({
           await enqueueOfflineCapture({
             cartaoId,
             codigoCartao,
+            eventoId: eventoId ?? null,
             missaoId: target.missao ? target.missao.id : null,
             tituloMissao,
             nomeConvidado,

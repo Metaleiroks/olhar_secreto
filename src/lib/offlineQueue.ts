@@ -9,6 +9,7 @@ export interface QueuedCaptureItem {
   id: string;
   cartaoId: number | string;
   codigoCartao: string;
+  eventoId?: string | null;
   missaoId: number | string | null;
   tituloMissao: string;
   nomeConvidado: string;
@@ -140,6 +141,7 @@ export async function uploadQueuedItem(item: QueuedCaptureItem): Promise<void> {
       url_midia: publicUrl,
       tipo_midia: item.tipoMidia,
       legenda: item.legenda,
+      evento_id: item.eventoId ?? null,
     });
     if (error) throw new Error(error.message);
   }

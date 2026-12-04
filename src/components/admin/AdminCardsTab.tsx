@@ -42,6 +42,7 @@ import {
   type PrintableCardData,
 } from '../../lib/cardGenerator';
 import { MISSOES_PRONTAS_CASAMENTO } from '../../data/presetMissions';
+import { buildEventUrl } from '../../lib/eventoScope';
 import { supabase } from '../../lib/supabase';
 import { PrintableWeddingCard } from '../PrintableWeddingCard';
 import {
@@ -66,6 +67,8 @@ interface EnrichedCardData extends PrintableCardData {
 }
 
 interface AdminCardsTabProps {
+  eventoId: string;
+  eventoSlug: string;
   config: ConfiguracaoCasamento;
   cartoes: Cartao[];
   cartaoMissoes: CartaoMissao[];
@@ -80,6 +83,8 @@ interface AdminCardsTabProps {
 const MISSIONS_PER_CARD_OPTIONS = [3, 4, 5, 6] as const;
 
 export function AdminCardsTab({
+  eventoId,
+  eventoSlug,
   config,
   cartoes,
   cartaoMissoes,
@@ -376,6 +381,7 @@ export function AdminCardsTab({
         codigo: generateUniqueShortCode(existingCodes),
         numero_agente: maxAgent + idx + 1,
         nome_convidado: entry.nome,
+        evento_id: eventoId,
       }));
 
       const insertedCards: Cartao[] = [];
@@ -651,7 +657,8 @@ export function AdminCardsTab({
         item,
         config.nomes_noivos,
         config.data_casamento,
-        designStyle
+        designStyle,
+        eventoSlug
       );
     } finally {
       setPngBusyId(null);
@@ -667,7 +674,8 @@ export function AdminCardsTab({
         config.nomes_noivos,
         config.data_casamento,
         designStyle,
-        (done, total) => setZipProgress({ done, total })
+        (done, total) => setZipProgress({ done, total }),
+        eventoSlug
       );
     } finally {
       setZipProgress(null);
@@ -684,7 +692,9 @@ export function AdminCardsTab({
         opt,
         config.nomes_noivos,
         config.data_casamento,
-        designStyle
+        designStyle,
+        window.location.origin,
+        eventoSlug
       );
     } finally {
       setDisplayPngBusy(false);
@@ -694,7 +704,13 @@ export function AdminCardsTab({
   async function handleDownloadFavorTagPng() {
     setTagPngBusy(true);
     try {
-      await downloadFavorTagPng(config.nomes_noivos, tagShape, designStyle);
+      await downloadFavorTagPng(
+        config.nomes_noivos,
+        tagShape,
+        designStyle,
+        window.location.origin,
+        eventoSlug
+      );
     } finally {
       setTagPngBusy(false);
     }
@@ -1554,7 +1570,7 @@ export function AdminCardsTab({
 
                     <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3">
                       <a
-                        href={`/m/${cartao.codigo}`}
+                        href={buildEventUrl(eventoSlug, `/m/${cartao.codigo}`)}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 rounded-xl border border-hairline bg-white px-2.5 py-1.5 text-[11px] font-medium text-ink transition hover:border-olive/40"
@@ -1740,6 +1756,7 @@ export function AdminCardsTab({
                     missoes={item.missoes}
                     nomesNoivos={config.nomes_noivos}
                     dataCasamento={config.data_casamento}
+                    eventoSlug={eventoSlug}
                     designStyle={designStyle}
                     compact
                   />
@@ -1757,6 +1774,7 @@ export function AdminCardsTab({
                     targetRoute={displayRoute}
                     nomesNoivos={config.nomes_noivos}
                     dataCasamento={config.data_casamento}
+                    eventoSlug={eventoSlug}
                     designStyle={designStyle}
                     compact
                   />
@@ -1772,6 +1790,7 @@ export function AdminCardsTab({
                 <div key={copyIdx} className="print-tag-cell">
                   <PrintableFavorTag
                     nomesNoivos={config.nomes_noivos}
+                    eventoSlug={eventoSlug}
                     shape={tagShape}
                     designStyle={designStyle}
                     compact

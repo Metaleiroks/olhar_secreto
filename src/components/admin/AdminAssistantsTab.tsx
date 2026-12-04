@@ -11,14 +11,17 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
   Assistente,
   ConfiguracaoCasamento,
+  Evento,
   PermissionModuleKey,
   PermissoesEquipe,
 } from '../../types/database';
+import { buildEventUrl, generateRandomUniquePin } from '../../lib/eventoScope';
 import {
   deleteMediaFromBucket,
   supabase,
@@ -27,6 +30,7 @@ import {
 
 interface AdminAssistantsTabProps {
   config: ConfiguracaoCasamento;
+  eventos: Evento[];
   assistentes: Assistente[];
   onConfigSaved: (updated: ConfiguracaoCasamento) => void;
   onRefresh: () => Promise<void>;
@@ -53,18 +57,21 @@ const ALL_MODULES: { key: PermissionModuleKey; label: string }[] = [
 
 export function AdminAssistantsTab({
   config,
+  eventos,
   assistentes,
   onConfigSaved,
   onRefresh,
 }: AdminAssistantsTabProps) {
   const logoInputRef = useRef<HTMLInputElement>(null);
 
-  // Identidade visual da assessoria + PINs gerais
+  // Identidade visual da assessoria + PIN Master da Assessoria
   const [nomeAssessoria, setNomeAssessoria] = useState(
     config.nome_assessoria || 'Assessoria & Cerimonial'
   );
   const [logoUrl, setLogoUrl] = useState(config.logo_url || '');
-  const [pinAdmin, setPinAdmin] = useState(config.pin_admin || '1234');
+  const [pinAssessoria, setPinAssessoria] = useState(
+    config.pin_assessoria || '9999'
+  );
   const [pinCerimonialista, setPinCerimonialista] = useState(
     config.pin_cerimonialista || ''
   );
@@ -92,6 +99,9 @@ export function AdminAssistantsTab({
   ]);
 
   const [busy, setBusy] = useState(false);
+  const [selectedSlug, setSelectedSlug] = useState(
+    () => eventos[0]?.slug || 'vitoria-e-luis'
+  );
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -159,8 +169,8 @@ export function AdminAssistantsTab({
 
   async function handleSaveGeneralConfig(e: FormEvent) {
     e.preventDefault();
-    if (pinAdmin.trim().length < 4) {
-      setStatusMsg('O PIN principal dos Noivos precisa ter ao menos 4 caracteres.');
+    if (pinAssessoria.trim().length < 4) {
+      setStatusMsg('O PIN Master da Assessoria precisa ter ao menos 4 caracteres.');
       return;
     }
     setBusy(true);
@@ -171,7 +181,7 @@ export function AdminAssistantsTab({
         .update({
           nome_assessoria: nomeAssessoria.trim(),
           logo_url: logoUrl.trim(),
-          pin_admin: pinAdmin.trim(),
+          pin_assessoria: pinAssessoria.trim(),
           pin_cerimonialista: pinCerimonialista.trim() || null,
           pin_recepcao: pinRecepcao.trim() || null,
           pin_dj: pinDj.trim() || null,
@@ -182,7 +192,7 @@ export function AdminAssistantsTab({
         .single();
       if (error) throw error;
       onConfigSaved(data as ConfiguracaoCasamento);
-      setStatusMsg('Identidade, PINs e permissões salvos!');
+      setStatusMsg('Identidade da Assessoria, PIN Master e permissões salvos!');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Erro ao salvar.');
     } finally {
@@ -190,10 +200,30 @@ export function AdminAssistantsTab({
     }
   }
 
+  function buildUsedPinSet(): Set<string> {
+    const used = new Set<string>();
+    if (pinAssessoria.trim()) used.add(pinAssessoria.trim());
+    for (const ev of eventos) {
+      if (ev.pin_noivos?.trim()) used.add(ev.pin_noivos.trim());
+    }
+    for (const a of assistentes) {
+      if (a.pin?.trim()) used.add(a.pin.trim());
+    }
+    return used;
+  }
+
   async function handleCreateAssistant(e: FormEvent) {
     e.preventDefault();
-    if (!assNome.trim() || assPin.trim().length < 4) {
+    const cleanPin = assPin.trim();
+    if (!assNome.trim() || cleanPin.length < 4) {
       setStatusMsg('Informe o nome e um PIN com pelo menos 4 dígitos.');
+      return;
+    }
+    const usedPins = buildUsedPinSet();
+    if (usedPins.has(cleanPin)) {
+      setStatusMsg(
+        `O PIN "${cleanPin}" já está em uso por outro evento, assistente ou PIN Master. Gere um PIN único.`
+      );
       return;
     }
     setBusy(true);
@@ -201,7 +231,7 @@ export function AdminAssistantsTab({
       const { error } = await supabase.from('assistentes').insert({
         nome: assNome.trim(),
         cargo: assCargo.trim() || 'Assistente',
-        pin: assPin.trim(),
+        pin: cleanPin,
         permissoes: assPerms,
         ativo: true,
       });
@@ -354,17 +384,17 @@ export function AdminAssistantsTab({
         {/* PINs gerais */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div>
-            <label className="micro-label block">PIN Noivos (Total)</label>
+            <label className="micro-label block">PIN Master Assessoria</label>
             <input
               type="text"
               maxLength={12}
-              value={pinAdmin}
-              onChange={(e) => setPinAdmin(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold tracking-widest"
+              value={pinAssessoria}
+              onChange={(e) => setPinAssessoria(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-olive/40 bg-olive-soft/30 px-3 py-2 text-sm font-bold tracking-widest text-ink"
             />
           </div>
           <div>
-            <label className="micro-label block">PIN Cerimonialista</label>
+            <label className="micro-label block">PIN Cerimonial Padrão</label>
             <input
               type="text"
               maxLength={12}
@@ -374,7 +404,7 @@ export function AdminAssistantsTab({
             />
           </div>
           <div>
-            <label className="micro-label block">PIN Recepção</label>
+            <label className="micro-label block">PIN Recepção Padrão</label>
             <input
               type="text"
               maxLength={12}
@@ -384,7 +414,7 @@ export function AdminAssistantsTab({
             />
           </div>
           <div>
-            <label className="micro-label block">PIN DJ</label>
+            <label className="micro-label block">PIN DJ Padrão</label>
             <input
               type="text"
               maxLength={12}
@@ -395,16 +425,33 @@ export function AdminAssistantsTab({
           </div>
         </div>
 
-        {/* Links rápidos */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {[
-            { path: '/recepcao', label: 'Recepção (/recepcao)' },
-            { path: '/dj', label: 'Painel DJ (/dj)' },
-            { path: '/orcamento', label: 'Orçamento (/orcamento)' },
-            { path: '/rsvp', label: 'RSVP Público (/rsvp)' },
-            { path: '/mesas', label: 'Mesas (/mesas)' },
-            { path: '/resumo', label: 'Resumo (/resumo)' },
-          ].map((lnk) => (
+        {/* Links rápidos por evento */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="micro-label">LINKS RÁPIDOS POR EVENTO</span>
+            {eventos.length > 0 && (
+              <select
+                value={selectedSlug}
+                onChange={(e) => setSelectedSlug(e.target.value)}
+                className="rounded-xl border border-hairline bg-paper px-2.5 py-1 text-xs font-medium text-ink"
+              >
+                {eventos.map((ev) => (
+                  <option key={ev.id} value={ev.slug}>
+                    {ev.nomes_noivos} (/e/{ev.slug})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {[
+              { path: buildEventUrl(selectedSlug, '/recepcao'), label: `Recepção (/e/${selectedSlug}/recepcao)` },
+              { path: buildEventUrl(selectedSlug, '/dj'), label: `Painel DJ (/e/${selectedSlug}/dj)` },
+              { path: '/orcamento', label: 'Orçamento Global (/orcamento)' },
+              { path: buildEventUrl(selectedSlug, '/rsvp'), label: `RSVP (/e/${selectedSlug}/rsvp)` },
+              { path: buildEventUrl(selectedSlug, '/mesas'), label: `Mesas (/e/${selectedSlug}/mesas)` },
+              { path: buildEventUrl(selectedSlug, '/resumo'), label: `Resumo (/e/${selectedSlug}/resumo)` },
+            ].map((lnk) => (
             <div
               key={lnk.path}
               className="flex items-center justify-between gap-2 rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-xs"
@@ -433,6 +480,7 @@ export function AdminAssistantsTab({
               </div>
             </div>
           ))}
+          </div>
         </div>
 
         {/* Permissões por função */}
@@ -521,15 +569,25 @@ export function AdminAssistantsTab({
               placeholder="Cargo (ex.: Produtora Júnior)"
               className="rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm"
             />
-            <input
-              type="text"
-              required
-              maxLength={12}
-              value={assPin}
-              onChange={(e) => setAssPin(e.target.value)}
-              placeholder="PIN exclusivo (min 4 dígitos)"
-              className="rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm tracking-widest"
-            />
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                required
+                maxLength={12}
+                value={assPin}
+                onChange={(e) => setAssPin(e.target.value)}
+                placeholder="PIN exclusivo (min 4 dígitos)"
+                className="w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm tracking-widest"
+              />
+              <button
+                type="button"
+                title="Gerar PIN único"
+                onClick={() => setAssPin(generateRandomUniquePin(buildUsedPinSet(), 4))}
+                className="inline-flex shrink-0 items-center justify-center rounded-xl border border-hairline bg-olive-soft px-3 text-olive hover:bg-olive hover:text-white"
+              >
+                <Wand2 className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           <div>

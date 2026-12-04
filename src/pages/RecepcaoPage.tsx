@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   Armchair,
   ArrowLeft,
@@ -17,27 +17,33 @@ import type {
   Assistente,
   ConfiguracaoCasamento,
   Convidado,
+  Evento,
   Mesa,
   StatusPresenca,
 } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
+import {
+  buildEventUrl,
+  checkEventAvailability,
+  resolveEventoAndConfig,
+} from '../lib/eventoScope';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 const RECEPCAO_AUTH_KEY = 'missao_casamento_recepcao_ok';
 const ADMIN_ROLE_KEY = 'missao_casamento_admin_role';
+const ADMIN_EVENT_ID_KEY = 'missao_casamento_selected_evento_id';
 const ADMIN_ASSISTANT_ID_KEY = 'missao_casamento_assistant_id';
 
 export function RecepcaoPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [assistentes, setAssistentes] = useState<Assistente[]>([]);
   const [convidados, setConvidados] = useState<Convidado[]>([]);
   const [mesas, setMesas] = useState<Mesa[]>([]);
 
-  const [unlocked, setUnlocked] = useState(() => {
-    if (sessionStorage.getItem(RECEPCAO_AUTH_KEY) === '1') return true;
-    const role = sessionStorage.getItem(ADMIN_ROLE_KEY);
-    return role === 'noivos' || role === 'cerimonialista' || role === 'recepcao';
-  });
+  const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
@@ -49,21 +55,37 @@ export function RecepcaoPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, gRes, mRes, aRes] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase.from('convidados').select('*').order('nome', { ascending: true }),
-        supabase.from('mesas').select('*').order('nome', { ascending: true }),
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
+      setConfig(cfg);
+
+      let gQ = supabase.from('convidados').select('*').order('nome', { ascending: true });
+      let mQ = supabase.from('mesas').select('*').order('nome', { ascending: true });
+      if (ev?.id) {
+        gQ = gQ.eq('evento_id', ev.id);
+        mQ = mQ.eq('evento_id', ev.id);
+      }
+
+      const [gRes, mRes, aRes] = await Promise.all([
+        gQ,
+        mQ,
         supabase.from('assistentes').select('*').eq('ativo', true),
       ]);
-      setConfig(cfg);
       setConvidados((gRes.data ?? []) as Convidado[]);
       setMesas((mRes.data ?? []) as Mesa[]);
       const activeAssistants = (aRes.data ?? []) as Assistente[];
       setAssistentes(activeAssistants);
 
+      const scopeKey = ev?.id ? `${RECEPCAO_AUTH_KEY}_${ev.id}` : RECEPCAO_AUTH_KEY;
       const savedRole = sessionStorage.getItem(ADMIN_ROLE_KEY);
+      const savedEventoId = sessionStorage.getItem(ADMIN_EVENT_ID_KEY);
       const savedAssistantId = sessionStorage.getItem(ADMIN_ASSISTANT_ID_KEY);
-      if (savedRole === 'assistente' && savedAssistantId) {
+
+      if (sessionStorage.getItem(scopeKey) === '1' || savedRole === 'cerimonialista') {
+        setUnlocked(true);
+      } else if (savedRole === 'noivos' && (!ev?.id || savedEventoId === ev.id)) {
+        setUnlocked(true);
+      } else if (savedRole === 'assistente' && savedAssistantId) {
         const assistant = activeAssistants.find((a) => a.id === savedAssistantId);
         if (assistant?.permissoes?.includes('recepcao')) {
           setUnlocked(true);
@@ -74,7 +96,7 @@ export function RecepcaoPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -138,13 +160,17 @@ export function RecepcaoPage() {
   function handlePinSubmit(e: FormEvent) {
     e.preventDefault();
     const entered = pinInput.trim();
+    const evRecepcao = (evento?.pin_recepcao || '').trim();
+    const evNoivos = (evento?.pin_noivos || '').trim();
+    const evCerim = (evento?.pin_cerimonialista || '').trim();
     const allowedPins = [
-      (config.pin_recepcao || '').trim(),
-      (config.pin_admin || '1234').trim(),
+      evRecepcao || (config.pin_recepcao || '').trim(),
+      evNoivos || (config.pin_admin || '').trim(),
+      (config.pin_assessoria || '9999').trim(),
     ];
     const cerimonialPerm = config.permissoes_equipe?.cerimonialista ?? ['recepcao'];
-    if (cerimonialPerm.includes('recepcao') && config.pin_cerimonialista) {
-      allowedPins.push(config.pin_cerimonialista.trim());
+    if (cerimonialPerm.includes('recepcao') && (evCerim || config.pin_cerimonialista)) {
+      allowedPins.push((evCerim || config.pin_cerimonialista || '').trim());
     }
     for (const a of assistentes) {
       if (a.ativo && a.pin && a.permissoes?.includes('recepcao')) {
@@ -152,8 +178,9 @@ export function RecepcaoPage() {
       }
     }
 
-    if (entered && allowedPins.includes(entered)) {
-      sessionStorage.setItem(RECEPCAO_AUTH_KEY, '1');
+    if (entered && allowedPins.filter(Boolean).includes(entered)) {
+      const scopeKey = evento?.id ? `${RECEPCAO_AUTH_KEY}_${evento.id}` : RECEPCAO_AUTH_KEY;
+      sessionStorage.setItem(scopeKey, '1');
       setUnlocked(true);
       setPinError('');
       setPinInput('');
@@ -205,6 +232,14 @@ export function RecepcaoPage() {
     );
   }
 
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'convidados_mesas',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
+  }
+
   if (!unlocked) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center px-5 py-10">
@@ -245,7 +280,7 @@ export function RecepcaoPage() {
           </form>
 
           <Link
-            to="/"
+            to={buildEventUrl(evento?.slug ?? slug, '')}
             className="mt-5 inline-flex items-center gap-1.5 text-xs text-warmgray hover:text-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

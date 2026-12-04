@@ -12,6 +12,7 @@ import { AdminQuizTab } from './AdminQuizTab';
 
 interface AdminQuizCofreTabProps {
   role: AdminRole;
+  eventoId: string;
   perguntas: QuizPergunta[];
   respostas: QuizResposta[];
   memorias: CofreMemoria[];
@@ -20,6 +21,7 @@ interface AdminQuizCofreTabProps {
 
 export function AdminQuizCofreTab({
   role,
+  eventoId,
   perguntas,
   respostas,
   memorias,
@@ -44,6 +46,7 @@ export function AdminQuizCofreTab({
   return (
     <div className="space-y-8">
       <AdminQuizTab
+        eventoId={eventoId}
         perguntas={perguntas}
         respostas={respostas}
         onRefresh={onRefresh}

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Heart, Loader2, Sparkles, UtensilsCrossed } from 'lucide-react';
-import type { CardapioItem, ConfiguracaoCasamento } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import type { CardapioItem, ConfiguracaoCasamento, Evento } from '../types/database';
+import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
+import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
 import { GuestBottomNav } from '../components/GuestBottomNav';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 export const CARDAPIO_CATEGORIES = [
   'Entradas',
@@ -36,7 +39,9 @@ function readLocalLikes(): Set<string> {
 }
 
 export function CardapioPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [items, setItems] = useState<CardapioItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<string>('Tudo');
@@ -46,22 +51,27 @@ export function CardapioPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, res] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase
-          .from('cardapio_itens')
-          .select('*')
-          .eq('ativo', true)
-          .order('criado_em', { ascending: true }),
-      ]);
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
       setConfig(cfg);
+
+      let query = supabase
+        .from('cardapio_itens')
+        .select('*')
+        .eq('ativo', true)
+        .order('criado_em', { ascending: true });
+      if (ev?.id) {
+        query = query.eq('evento_id', ev.id);
+      }
+
+      const res = await query;
       setItems((res.data ?? []) as CardapioItem[]);
     } catch (err) {
       console.error('Erro ao carregar cardápio:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -139,9 +149,17 @@ export function CardapioPage() {
         <p className="font-editorial mt-3 text-xl italic text-warmgray">
           Preparando o menu da noite...
         </p>
-        <GuestBottomNav />
+        <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
       </div>
     );
+  }
+
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'cardapio',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
   }
 
   return (
@@ -326,7 +344,7 @@ export function CardapioPage() {
         )}
       </div>
 
-      <GuestBottomNav />
+      <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
     </div>
   );
 }

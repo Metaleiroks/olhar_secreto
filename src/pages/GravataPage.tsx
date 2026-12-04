@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import {
@@ -14,17 +15,21 @@ import type {
   ConfiguracaoCasamento,
   ContribuicaoGravata,
   CotaGravata,
+  Evento,
 } from '../types/database';
 import {
   DEFAULT_CONFIG,
-  fetchWeddingConfig,
   formatCurrencyBRL,
   supabase,
 } from '../lib/supabase';
+import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
 import { GuestBottomNav } from '../components/GuestBottomNav';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 export function GravataPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [cotas, setCotas] = useState<CotaGravata[]>([]);
   const [contribuicoes, setContribuicoes] = useState<ContribuicaoGravata[]>([]);
@@ -39,19 +44,26 @@ export function GravataPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, cotasRes, contribRes] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase
-          .from('cotas_gravata')
-          .select('*')
-          .eq('ativa', true)
-          .order('valor', { ascending: true }),
-        supabase
-          .from('contribuicoes_gravata')
-          .select('*')
-          .order('criado_em', { ascending: false }),
-      ]);
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
       setConfig(cfg);
+
+      let cotasQ = supabase
+        .from('cotas_gravata')
+        .select('*')
+        .eq('ativa', true)
+        .order('valor', { ascending: true });
+      let contribQ = supabase
+        .from('contribuicoes_gravata')
+        .select('*')
+        .order('criado_em', { ascending: false });
+
+      if (ev?.id) {
+        cotasQ = cotasQ.eq('evento_id', ev.id);
+        contribQ = contribQ.eq('evento_id', ev.id);
+      }
+
+      const [cotasRes, contribRes] = await Promise.all([cotasQ, contribQ]);
       setCotas((cotasRes.data ?? []) as CotaGravata[]);
       setContribuicoes((contribRes.data ?? []) as ContribuicaoGravata[]);
     } catch (err) {
@@ -59,7 +71,7 @@ export function GravataPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -107,6 +119,7 @@ export function GravataPage() {
         nome_convidado: cleanName,
         valor: Number(selectedCota.valor) || 0,
         recado: recado.trim() || null,
+        evento_id: evento?.id ?? null,
       });
 
       if (error) throw new Error(error.message);
@@ -144,9 +157,17 @@ export function GravataPage() {
         <p className="font-editorial mt-3 text-xl italic text-warmgray">
           Preparando a Operação Gravata...
         </p>
-        <GuestBottomNav />
+        <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
       </div>
     );
+  }
+
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'gravata_pix',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
   }
 
   return (
@@ -439,7 +460,7 @@ export function GravataPage() {
         )}
       </AnimatePresence>
 
-      <GuestBottomNav />
+      <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
     </div>
   );
 }

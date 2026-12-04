@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import {
   Armchair,
   Check,
+  Copy,
   Edit3,
   Layers,
   Loader2,
@@ -20,9 +21,12 @@ import type {
   StatusRsvp,
   VinculoConvidado,
 } from '../../types/database';
+import { buildEventUrl } from '../../lib/eventoScope';
 import { supabase } from '../../lib/supabase';
 
 interface AdminGuestsTabProps {
+  eventoId: string;
+  eventoSlug: string;
   nomesNoivos: string;
   convidados: Convidado[];
   mesas: Mesa[];
@@ -34,6 +38,8 @@ const VINCULO_OPTIONS: VinculoConvidado[] = ['Família', 'Amigo', 'Padrinho'];
 const RSVP_OPTIONS: StatusRsvp[] = ['Pendente', 'Confirmado', 'Recusado'];
 
 export function AdminGuestsTab({
+  eventoId,
+  eventoSlug,
   nomesNoivos,
   convidados,
   mesas,
@@ -70,7 +76,19 @@ export function AdminGuestsTab({
   const [groupByFamily, setGroupByFamily] = useState(false);
 
   const [busy, setBusy] = useState(false);
+  const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
+
+  async function handleCopyEventSubUrl(subPath: string) {
+    const url = `${window.location.origin}${buildEventUrl(eventoSlug, subPath)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedPath(subPath);
+      window.setTimeout(() => setCopiedPath(null), 2200);
+    } catch {
+      // noop
+    }
+  }
 
   const mesaMap = useMemo(() => {
     const map = new Map<string, Mesa>();
@@ -178,7 +196,9 @@ export function AdminGuestsTab({
         if (error) throw new Error(error.message);
         setStatusMsg('Mesa atualizada!');
       } else {
-        const { error } = await supabase.from('mesas').insert(payload);
+        const { error } = await supabase
+          .from('mesas')
+          .insert({ ...payload, evento_id: eventoId });
         if (error) throw new Error(error.message);
         setStatusMsg('Mesa criada!');
       }
@@ -261,7 +281,9 @@ export function AdminGuestsTab({
         if (error) throw new Error(error.message);
         setStatusMsg(`Convidado "${guestNome.trim()}" atualizado!`);
       } else {
-        const { error } = await supabase.from('convidados').insert(payload);
+        const { error } = await supabase
+          .from('convidados')
+          .insert({ ...payload, evento_id: eventoId });
         if (error) throw new Error(error.message);
         setStatusMsg(`Convidado "${guestNome.trim()}" cadastrado!`);
       }
@@ -295,6 +317,7 @@ export function AdminGuestsTab({
         status_rsvp: bulkRsvp,
         restricoes_alimentares: '',
         mesa_id: null,
+        evento_id: eventoId,
       }));
       for (let i = 0; i < payload.length; i += 100) {
         const chunk = payload.slice(i, i + 100);
@@ -354,7 +377,7 @@ export function AdminGuestsTab({
   }
 
   const buildRsvpWhatsappLink = (guestName: string) => {
-    const rsvpUrl = `${window.location.origin}/rsvp`;
+    const rsvpUrl = `${window.location.origin}${buildEventUrl(eventoSlug, '/rsvp')}`;
     const msg = `Olá, ${guestName}! 💕 Estamos preparando tudo com muito carinho para o casamento de ${nomesNoivos}. Por favor, confirme sua presença e nos avise caso tenha alguma restrição alimentar neste link: ${rsvpUrl}`;
     return `https://wa.me/?text=${encodeURIComponent(msg)}`;
   };
@@ -392,6 +415,39 @@ export function AdminGuestsTab({
             {mesas.length}{' '}
             <span className="text-lg text-warmgray">({stats.semMesa} s/ mesa)</span>
           </p>
+        </div>
+      </div>
+
+      {/* Links exclusivos do evento para Recepção & RSVP */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-card px-4 py-3 shadow-sm">
+        <span className="micro-label">LINKS DO EVENTO (/e/{eventoSlug})</span>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => handleCopyEventSubUrl('/recepcao')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-olive/35 bg-olive-soft px-3 py-1.5 text-xs font-semibold text-olive transition hover:bg-olive hover:text-white"
+          >
+            {copiedPath === '/recepcao' ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            {copiedPath === '/recepcao'
+              ? 'Link Recepção Copiado!'
+              : 'Copiar Link Recepção'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleCopyEventSubUrl('/rsvp')}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-paper px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-olive/50"
+          >
+            {copiedPath === '/rsvp' ? (
+              <Check className="h-3.5 w-3.5 text-olive" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 text-olive" />
+            )}
+            {copiedPath === '/rsvp' ? 'Link RSVP Copiado!' : 'Copiar Link RSVP'}
+          </button>
         </div>
       </div>
 

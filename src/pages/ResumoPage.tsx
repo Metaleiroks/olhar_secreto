@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
@@ -26,19 +26,27 @@ import type {
   ContribuicaoGravata,
   Convidado,
   Envio,
+  Evento,
   PedidoMusica,
   QuizResposta,
 } from '../types/database';
 import {
   DEFAULT_CONFIG,
-  fetchWeddingConfig,
   formatCurrencyBRL,
   supabase,
 } from '../lib/supabase';
+import {
+  buildEventUrl,
+  checkEventAvailability,
+  resolveEventoAndConfig,
+} from '../lib/eventoScope';
 import { computeLiveRanking } from '../lib/ranking';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 export function ResumoPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [cartoes, setCartoes] = useState<Cartao[]>([]);
@@ -54,8 +62,41 @@ export function ResumoPage() {
 
   const loadData = useCallback(async () => {
     try {
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
+      setConfig(cfg);
+
+      let enviosQ = supabase
+        .from('envios')
+        .select('*')
+        .order('criado_em', { ascending: false });
+      let cartoesQ = supabase.from('cartoes').select('*');
+      let guestsQ = supabase.from('convidados').select('*');
+      let menuQ = supabase
+        .from('cardapio_itens')
+        .select('*')
+        .order('curtidas', { ascending: false });
+      let songsQ = supabase
+        .from('pedidos_musica')
+        .select('*')
+        .neq('status', 'bloqueada')
+        .order('votos', { ascending: false });
+      let contribQ = supabase.from('contribuicoes_gravata').select('*');
+      let memQ = supabase.from('cofre_memorias').select('*');
+      let quizQ = supabase.from('quiz_respostas').select('*');
+
+      if (ev?.id) {
+        enviosQ = enviosQ.eq('evento_id', ev.id);
+        cartoesQ = cartoesQ.eq('evento_id', ev.id);
+        guestsQ = guestsQ.eq('evento_id', ev.id);
+        menuQ = menuQ.eq('evento_id', ev.id);
+        songsQ = songsQ.eq('evento_id', ev.id);
+        contribQ = contribQ.eq('evento_id', ev.id);
+        memQ = memQ.eq('evento_id', ev.id);
+        quizQ = quizQ.eq('evento_id', ev.id);
+      }
+
       const [
-        cfg,
         enviosRes,
         cartoesRes,
         guestsRes,
@@ -65,25 +106,16 @@ export function ResumoPage() {
         memRes,
         quizRes,
       ] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase.from('envios').select('*').order('criado_em', { ascending: false }),
-        supabase.from('cartoes').select('*'),
-        supabase.from('convidados').select('*'),
-        supabase
-          .from('cardapio_itens')
-          .select('*')
-          .order('curtidas', { ascending: false }),
-        supabase
-          .from('pedidos_musica')
-          .select('*')
-          .neq('status', 'bloqueada')
-          .order('votos', { ascending: false }),
-        supabase.from('contribuicoes_gravata').select('*'),
-        supabase.from('cofre_memorias').select('*'),
-        supabase.from('quiz_respostas').select('*'),
+        enviosQ,
+        cartoesQ,
+        guestsQ,
+        menuQ,
+        songsQ,
+        contribQ,
+        memQ,
+        quizQ,
       ]);
 
-      setConfig(cfg);
       setEnvios((enviosRes.data ?? []) as Envio[]);
       setCartoes((cartoesRes.data ?? []) as Cartao[]);
       setConvidados((guestsRes.data ?? []) as Convidado[]);
@@ -97,7 +129,7 @@ export function ResumoPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -166,6 +198,16 @@ export function ResumoPage() {
     );
   }
 
+  const availability = checkEventAvailability(evento, {
+    isAlbum: true,
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
+  }
+
+  const eventSlug = evento?.slug ?? slug;
+
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-between bg-[#2B1F23] px-4 py-5 text-white">
       {/* Barra superior estilo Stories / Wrapped */}
@@ -190,7 +232,7 @@ export function ResumoPage() {
 
         <div className="flex items-center justify-between">
           <Link
-            to="/"
+            to={buildEventUrl(eventSlug, '')}
             className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white/90 hover:bg-white/20"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -484,7 +526,7 @@ export function ResumoPage() {
                 </div>
 
                 <Link
-                  to="/album"
+                  to={buildEventUrl(eventSlug, '/album')}
                   className="block w-full rounded-2xl bg-olive py-3.5 text-center text-xs font-semibold uppercase tracking-[0.18em] text-white"
                 >
                   Abrir Álbum Completo

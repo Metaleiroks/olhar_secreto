@@ -29,11 +29,56 @@ export interface PermissoesEquipe {
   dj?: PermissionModuleKey[];
 }
 
+export type ModulosAtivosKey =
+  | 'missoes_album'
+  | 'convidados_mesas'
+  | 'cardapio'
+  | 'guia_cronograma'
+  | 'gravata_pix'
+  | 'dj'
+  | 'quiz_cofre'
+  | 'equipe_dia'
+  | 'financeiro_contrato';
+
+export interface ModulosAtivos {
+  missoes_album: boolean;
+  convidados_mesas: boolean;
+  cardapio: boolean;
+  guia_cronograma: boolean;
+  gravata_pix: boolean;
+  dj: boolean;
+  quiz_cofre: boolean;
+  equipe_dia: boolean;
+  financeiro_contrato: boolean;
+}
+
+export interface Evento {
+  id: string;
+  slug: string;
+  nomes_noivos: string;
+  tipo_evento: string;
+  data_evento: string;
+  local_evento: string;
+  qtd_convidados: number;
+  status: string;
+  pin_noivos: string;
+  pin_cerimonialista?: string | null;
+  pin_recepcao?: string | null;
+  pin_dj?: string | null;
+  modulos_ativos: ModulosAtivos;
+  criado_em?: string;
+  ativo_inicio?: string | null;
+  ativo_fim?: string | null;
+  album_expira_em?: string | null;
+  album_vitalicio: boolean;
+}
+
 export interface ConfiguracaoCasamento {
   id: number;
   nomes_noivos: string;
   data_casamento: string;
   pin_admin: string;
+  pin_assessoria?: string | null;
   pin_cerimonialista?: string | null;
   pin_recepcao?: string | null;
   pin_dj?: string | null;
@@ -77,6 +122,7 @@ export interface Cartao {
   codigo: string;
   numero_agente: number;
   nome_convidado: string | null;
+  evento_id?: string | null;
   criado_em?: string;
 }
 
@@ -99,6 +145,7 @@ export interface Envio {
   url_midia: string;
   tipo_midia: TipoMidia;
   legenda: string | null;
+  evento_id?: string | null;
   criado_em: string;
 }
 
@@ -131,6 +178,7 @@ export interface CardapioItem {
   tags: string[];
   curtidas: number;
   ativo: boolean;
+  evento_id?: string | null;
   criado_em?: string;
 }
 
@@ -140,6 +188,7 @@ export interface CronogramaItem {
   titulo: string;
   descricao: string;
   ordem: number;
+  evento_id?: string | null;
 }
 
 export interface CotaGravata {
@@ -149,6 +198,7 @@ export interface CotaGravata {
   valor: number;
   icone: string;
   ativa: boolean;
+  evento_id?: string | null;
 }
 
 export interface ContribuicaoGravata {
@@ -157,6 +207,7 @@ export interface ContribuicaoGravata {
   nome_convidado: string;
   valor: number;
   recado: string | null;
+  evento_id?: string | null;
   criado_em: string;
 }
 
@@ -167,6 +218,7 @@ export interface PedidoMusica {
   nome_convidado: string;
   votos: number;
   status: string;
+  evento_id?: string | null;
   criado_em: string;
 }
 
@@ -175,6 +227,7 @@ export interface CofreMemoria {
   nome_convidado: string;
   mensagem: string | null;
   url_audio: string | null;
+  evento_id?: string | null;
   criado_em: string;
 }
 
@@ -188,6 +241,7 @@ export interface Fornecedor {
   valor_contrato: number;
   status_pagamento: StatusPagamentoFornecedor | string;
   observacoes: string;
+  evento_id?: string | null;
 }
 
 export interface TarefaCasal {
@@ -195,12 +249,14 @@ export interface TarefaCasal {
   titulo: string;
   prazo: string;
   concluida: boolean;
+  evento_id?: string | null;
 }
 
 export interface Mesa {
   id: string;
   nome: string;
   capacidade: number;
+  evento_id?: string | null;
   criado_em?: string;
 }
 
@@ -223,6 +279,7 @@ export interface Convidado {
   chegou: boolean;
   status_presenca: StatusPresenca | string;
   horario_checkin: string | null;
+  evento_id?: string | null;
   criado_em?: string;
 }
 
@@ -232,6 +289,7 @@ export interface QuizPergunta {
   opcoes: string[];
   indice_correta: number;
   ordem: number;
+  evento_id?: string | null;
 }
 
 export interface QuizResposta {
@@ -240,6 +298,7 @@ export interface QuizResposta {
   nome_convidado: string;
   acertos: number;
   pontos_ganhos: number;
+  evento_id?: string | null;
   criado_em: string;
 }
 
@@ -268,6 +327,7 @@ export interface PagamentoParcela {
   valor: number;
   data_vencimento: string;
   status: StatusPagamentoParcela | string;
+  evento_id?: string | null;
   criado_em?: string;
 }
 
@@ -281,6 +341,7 @@ export interface EquipeDiaMembro {
   horario_chegada: string;
   status: StatusEquipeDia | string;
   observacoes: string;
+  evento_id?: string | null;
 }
 
 export interface ModeloEventoTarefa {

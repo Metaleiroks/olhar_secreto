@@ -9,11 +9,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { ModeloEvento } from '../../types/database';
+import type { Evento, ModeloEvento } from '../../types/database';
 import { supabase } from '../../lib/supabase';
 
 interface AdminTemplatesTabProps {
   modelos: ModeloEvento[];
+  eventos: Evento[];
   onRefresh: () => Promise<void>;
 }
 
@@ -65,7 +66,12 @@ const PRESET_TEMPLATES = [
   },
 ];
 
-export function AdminTemplatesTab({ modelos, onRefresh }: AdminTemplatesTabProps) {
+export function AdminTemplatesTab({
+  modelos,
+  eventos,
+  onRefresh,
+}: AdminTemplatesTabProps) {
+  const [targetEventoId, setTargetEventoId] = useState(() => eventos[0]?.id || '');
   const [nome, setNome] = useState('');
   const [tarefasText, setTarefasText] = useState('');
   const [cronogramaText, setCronogramaText] = useState('');
@@ -138,9 +144,15 @@ export function AdminTemplatesTab({ modelos, onRefresh }: AdminTemplatesTabProps
   }
 
   async function handleApplyTemplate(modelo: ModeloEvento) {
+    const destId = targetEventoId || eventos[0]?.id || '';
+    const destEvent = eventos.find((e) => e.id === destId);
+    if (!destId) {
+      setStatusMsg('Cadastre pelo menos um evento antes de aplicar o modelo.');
+      return;
+    }
     if (
       !window.confirm(
-        `Aplicar o modelo "${modelo.nome}"? Isso adicionará as tarefas padrão no checklist e os horários no cronograma do evento atual.`
+        `Aplicar o modelo "${modelo.nome}" no evento de "${destEvent?.nomes_noivos || 'Casal'}"? Isso adicionará as tarefas padrão e os horários ao evento.`
       )
     ) {
       return;
@@ -151,8 +163,8 @@ export function AdminTemplatesTab({ modelos, onRefresh }: AdminTemplatesTabProps
     try {
       const tasksPayload = (modelo.tarefas_padrao ?? []).map((t) =>
         typeof t === 'string'
-          ? { titulo: t, prazo: '', concluida: false }
-          : { titulo: t.titulo, prazo: t.prazo || '', concluida: false }
+          ? { titulo: t, prazo: '', concluida: false, evento_id: destId }
+          : { titulo: t.titulo, prazo: t.prazo || '', concluida: false, evento_id: destId }
       );
       if (tasksPayload.length > 0) {
         const { error: tErr } = await supabase
@@ -166,6 +178,7 @@ export function AdminTemplatesTab({ modelos, onRefresh }: AdminTemplatesTabProps
         titulo: c.titulo,
         descricao: c.descricao || '',
         ordem: idx + 1,
+        evento_id: destId,
       }));
       if (schedulePayload.length > 0) {
         const { error: cErr } = await supabase
@@ -176,7 +189,7 @@ export function AdminTemplatesTab({ modelos, onRefresh }: AdminTemplatesTabProps
 
       await onRefresh();
       setStatusMsg(
-        `Modelo "${modelo.nome}" aplicado! (${tasksPayload.length} tarefas e ${schedulePayload.length} horários adicionados)`
+        `Modelo "${modelo.nome}" aplicado em ${destEvent?.nomes_noivos}! (${tasksPayload.length} tarefas e ${schedulePayload.length} horários adicionados)`
       );
     } catch (err) {
       setStatusMsg(
@@ -223,6 +236,23 @@ export function AdminTemplatesTab({ modelos, onRefresh }: AdminTemplatesTabProps
           Carregar Modelos Prontos
         </button>
       </div>
+
+      {eventos.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-2xl border border-hairline bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <span className="micro-label">EVENTO DE DESTINO AO APLICAR MODELO:</span>
+          <select
+            value={targetEventoId || eventos[0]?.id || ''}
+            onChange={(e) => setTargetEventoId(e.target.value)}
+            className="rounded-xl border border-hairline bg-paper px-3.5 py-2 text-xs font-semibold text-ink focus:border-olive focus:outline-none sm:min-w-[260px]"
+          >
+            {eventos.map((ev) => (
+              <option key={ev.id} value={ev.id}>
+                {ev.nomes_noivos} ({ev.data_evento || ev.slug})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {statusMsg && (
         <div className="flex items-center justify-between rounded-2xl border border-olive/30 bg-olive-soft px-4 py-3 text-xs font-medium text-olive">

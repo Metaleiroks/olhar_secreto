@@ -66,6 +66,24 @@ export function App() {
     <BrowserRouter>
       <Suspense fallback={<PageLoader />}>
         <Routes>
+          {/* Rotas isoladas por evento (/e/:slug/*) */}
+          <Route path="/e/:slug" element={<HomePage />} />
+          <Route path="/e/:slug/m/:codigo" element={<SpyCardPage />} />
+          <Route path="/e/:slug/album" element={<AlbumPage />} />
+          <Route path="/e/:slug/cardapio" element={<CardapioPage />} />
+          <Route path="/e/:slug/guia" element={<GuiaPage />} />
+          <Route path="/e/:slug/gravata" element={<GravataPage />} />
+          <Route path="/e/:slug/musica" element={<MusicaPage />} />
+          <Route path="/e/:slug/recados" element={<RecadosPage />} />
+          <Route path="/e/:slug/quiz" element={<QuizPage />} />
+          <Route path="/e/:slug/mesas" element={<MesasPage />} />
+          <Route path="/e/:slug/rsvp" element={<RsvpPage />} />
+          <Route path="/e/:slug/recepcao" element={<RecepcaoPage />} />
+          <Route path="/e/:slug/dj" element={<DjPage />} />
+          <Route path="/e/:slug/telao" element={<TelaoPage />} />
+          <Route path="/e/:slug/resumo" element={<ResumoPage />} />
+
+          {/* Rotas padrão / fallback para o evento padrão (vitoria-e-luis) */}
           <Route path="/" element={<HomePage />} />
           <Route path="/m/:codigo" element={<SpyCardPage />} />
           <Route path="/album" element={<AlbumPage />} />
@@ -77,11 +95,13 @@ export function App() {
           <Route path="/quiz" element={<QuizPage />} />
           <Route path="/mesas" element={<MesasPage />} />
           <Route path="/rsvp" element={<RsvpPage />} />
-          <Route path="/orcamento" element={<OrcamentoPage />} />
           <Route path="/recepcao" element={<RecepcaoPage />} />
           <Route path="/dj" element={<DjPage />} />
           <Route path="/telao" element={<TelaoPage />} />
           <Route path="/resumo" element={<ResumoPage />} />
+
+          {/* Rotas globais da assessoria / CRM / Admin */}
+          <Route path="/orcamento" element={<OrcamentoPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

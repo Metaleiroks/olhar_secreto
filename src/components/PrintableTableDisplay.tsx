@@ -1,13 +1,20 @@
-import { Heart } from 'lucide-react';
 import type { CardDesignStyle } from '../types/database';
+import { buildEventUrl } from '../lib/eventoScope';
 import { QrCodeImage } from './QrCodeImage';
+import {
+  getStationeryPalette,
+  StationeryBackgroundFrame,
+  StationeryDivider,
+  StationeryTopEmblem,
+} from './StationeryArtwork';
 
 export type TableDisplayTarget =
   | '/cardapio'
   | '/guia'
   | '/gravata'
   | '/musica'
-  | '/recados';
+  | '/recados'
+  | '/rsvp';
 
 export const TABLE_DISPLAY_OPTIONS: {
   route: TableDisplayTarget;
@@ -56,12 +63,21 @@ export const TABLE_DISPLAY_OPTIONS: {
       'Escreva uma carta especial ou grave um áudio de até 30 segundos para os noivos guardarem para sempre.',
     cta: 'ESCANEIE PARA GRAVAR RECADOS',
   },
+  {
+    route: '/rsvp',
+    eyebrow: 'CONFIRMAÇÃO DE PRESENÇA',
+    title: 'Confirme seu RSVP',
+    subtitle:
+      'Escaneie com a câmera do celular para confirmar sua presença e informar restrições alimentares.',
+    cta: 'ESCANEIE PARA CONFIRMAR',
+  },
 ];
 
 interface PrintableTableDisplayProps {
   targetRoute: TableDisplayTarget;
   nomesNoivos: string;
   dataCasamento: string;
+  eventoSlug?: string;
   designStyle?: CardDesignStyle;
   compact?: boolean;
 }
@@ -70,152 +86,93 @@ export function PrintableTableDisplay({
   targetRoute,
   nomesNoivos,
   dataCasamento,
+  eventoSlug,
   designStyle = 'botanico',
   compact = false,
 }: PrintableTableDisplayProps) {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const targetUrl = `${origin}${targetRoute}`;
+  const targetUrl = `${origin}${buildEventUrl(eventoSlug, targetRoute)}`;
   const copy =
     TABLE_DISPLAY_OPTIONS.find((o) => o.route === targetRoute) ??
     TABLE_DISPLAY_OPTIONS[0];
 
-  const styleConfig: Record<
-    CardDesignStyle,
-    {
-      containerBg: string;
-      borderClass: string;
-      innerBorderClass: string;
-      accentText: string;
-      qrColor: string;
-    }
-  > = {
-    botanico: {
-      containerBg: 'bg-[#FDF9FA]',
-      borderClass: 'border-[#E5CED5]',
-      innerBorderClass: 'border-[#F0E4E8]',
-      accentText: 'text-olive',
-      qrColor: '#2D2628',
-    },
-    minimalista: {
-      containerBg: 'bg-white',
-      borderClass: 'border-[#F0E4E8]',
-      innerBorderClass: 'border-[#F7E8EB]',
-      accentText: 'text-olive',
-      qrColor: '#2D2628',
-    },
-    campestre: {
-      containerBg: 'bg-[#FFFDFD]',
-      borderClass: 'border-[#ECD7DE]',
-      innerBorderClass: 'border-[#F5E7EC]',
-      accentText: 'text-[#9E5561]',
-      qrColor: '#2D2628',
-    },
-    bordo: {
-      containerBg: 'bg-[#FDF9F5]',
-      borderClass: 'border-[#8D3B3B]/60',
-      innerBorderClass: 'border-[#8D3B3B]/25 border-dashed',
-      accentText: 'text-[#8D3B3B]',
-      qrColor: '#2C2C2A',
-    },
-    kraft: {
-      containerBg: 'bg-[#EFE4CE]',
-      borderClass: 'border-[#C9B38C]',
-      innerBorderClass: 'border-[#D8C6A7]',
-      accentText: 'text-[#A96144]',
-      qrColor: '#3A3129',
-    },
-  };
-
-  const cfg = styleConfig[designStyle];
+  const palette = getStationeryPalette(designStyle);
 
   return (
     <div
-      className={`relative flex w-full flex-col items-center justify-between overflow-hidden rounded-sm border text-center text-ink ${
-        cfg.containerBg
-      } ${cfg.borderClass} ${
-        compact ? 'h-[184mm] px-6 py-8' : 'aspect-[148/210] px-6 py-8'
+      style={{ backgroundColor: palette.bgStyle, color: palette.textHex }}
+      className={`relative flex w-full flex-col items-center justify-between overflow-hidden rounded-sm text-center ${
+        compact ? 'h-[184mm] px-7 py-9' : 'aspect-[148/210] px-7 py-8'
       }`}
     >
-      <div
-        className={`pointer-events-none absolute inset-3 rounded-[2px] border ${cfg.innerBorderClass}`}
-      />
-
-      {(designStyle === 'botanico' || designStyle === 'campestre') && (
-        <>
-          <svg
-            viewBox="0 0 60 60"
-            className={`pointer-events-none absolute left-4 top-4 h-12 w-12 opacity-45 ${cfg.accentText}`}
-            fill="none"
-          >
-            <path
-              d="M8 46C12 30 22 18 42 10"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-            <ellipse cx="18" cy="30" rx="3" ry="6" transform="rotate(-35 18 30)" fill="currentColor" opacity="0.65" />
-            <ellipse cx="26" cy="21" rx="3" ry="6" transform="rotate(-55 26 21)" fill="currentColor" opacity="0.65" />
-            <ellipse cx="35" cy="14" rx="2.8" ry="5.5" transform="rotate(-65 35 14)" fill="currentColor" opacity="0.65" />
-          </svg>
-          <svg
-            viewBox="0 0 60 60"
-            className={`pointer-events-none absolute bottom-4 right-4 h-12 w-12 rotate-180 opacity-45 ${cfg.accentText}`}
-            fill="none"
-          >
-            <path
-              d="M8 46C12 30 22 18 42 10"
-              stroke="currentColor"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-            <ellipse cx="18" cy="30" rx="3" ry="6" transform="rotate(-35 18 30)" fill="currentColor" opacity="0.65" />
-            <ellipse cx="26" cy="21" rx="3" ry="6" transform="rotate(-55 26 21)" fill="currentColor" opacity="0.65" />
-            <ellipse cx="35" cy="14" rx="2.8" ry="5.5" transform="rotate(-65 35 14)" fill="currentColor" opacity="0.65" />
-          </svg>
-        </>
-      )}
-
-      {designStyle === 'bordo' && (
-        <div className="relative z-10 -mb-3 pt-1">
-          <Heart className="mx-auto h-4 w-4 fill-[#8D3B3B] text-[#8D3B3B]" />
-        </div>
-      )}
+      <StationeryBackgroundFrame style={designStyle} variant="display" />
 
       {/* Cabeçalho Display A5 */}
       <div className="relative z-10 mt-2">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-warmgray">
+        <StationeryTopEmblem
+          style={designStyle}
+          nomesNoivos={nomesNoivos}
+          compact={false}
+        />
+
+        <p
+          style={{ color: palette.mutedHex }}
+          className="mt-1 text-[10px] font-semibold uppercase tracking-[0.22em]"
+        >
           {copy.eyebrow}
         </p>
-        <h3 className="font-editorial mt-2 text-4xl font-medium italic leading-tight text-ink">
+
+        <h3
+          style={{ color: palette.textHex }}
+          className="font-editorial mt-2 text-4xl font-medium italic leading-tight"
+        >
           {copy.title}
         </h3>
-        <p className={`font-editorial mt-1.5 text-lg font-medium ${cfg.accentText}`}>
+
+        <p
+          style={{ color: palette.accentHex }}
+          className="font-editorial mt-1.5 text-lg font-medium"
+        >
           {nomesNoivos}
           {dataCasamento ? ` · ${dataCasamento}` : ''}
         </p>
-        <div className="mx-auto my-4 h-px w-20 bg-hairline" />
-        <p className="mx-auto max-w-[85%] text-xs leading-relaxed text-warmgray">
+
+        <StationeryDivider style={designStyle} />
+
+        <p
+          style={{ color: palette.mutedHex }}
+          className="mx-auto mt-2 max-w-[82%] text-xs leading-relaxed"
+        >
           {copy.subtitle}
         </p>
       </div>
 
       {/* QR Code central destacado */}
       <div className="relative z-10 my-3 flex flex-col items-center">
-        <div className="rounded-xl border border-hairline bg-white p-3 shadow-sm">
+        <div
+          style={{
+            backgroundColor: palette.qrContainerBg,
+            borderColor: palette.qrBorderHex,
+          }}
+          className={`border p-3 shadow-sm ${palette.qrRounded}`}
+        >
           <QrCodeImage
             value={targetUrl}
-            size={compact ? 170 : 148}
-            darkColor={cfg.qrColor}
+            size={compact ? 168 : 146}
+            darkColor={palette.qrColor}
           />
         </div>
       </div>
 
       {/* Rodapé Display A5 */}
       <div className="relative z-10 mb-2">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink">
+        <p
+          style={{ color: palette.textHex }}
+          className="text-[10px] font-bold uppercase tracking-[0.18em]"
+        >
           {copy.cta}
         </p>
-        <p className="mt-1 text-[10px] text-warmgray">
+        <p style={{ color: palette.mutedHex }} className="mt-1 text-[10px]">
           Sem aplicativo · Direto no navegador
         </p>
       </div>

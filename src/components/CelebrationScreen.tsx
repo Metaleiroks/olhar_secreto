@@ -13,6 +13,7 @@ interface CelebrationScreenProps {
   extrasCount: number;
   ranking: RankingAgente[];
   permitirAlbumConvidados: boolean;
+  albumUrl?: string;
   onBackToMissions: () => void;
   onSelectMission: (missao: Missao) => void;
 }
@@ -25,6 +26,7 @@ export function CelebrationScreen({
   extrasCount,
   ranking,
   permitirAlbumConvidados,
+  albumUrl = '/album',
   onBackToMissions,
   onSelectMission,
 }: CelebrationScreenProps) {
@@ -243,7 +245,7 @@ export function CelebrationScreen({
 
         {permitirAlbumConvidados && (
           <Link
-            to="/album"
+            to={albumUrl}
             className="flex w-full items-center justify-center gap-2 rounded-2xl border border-hairline bg-card px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.16em] text-ink transition hover:border-olive/40"
           >
             <Images className="h-4 w-4 text-olive" />

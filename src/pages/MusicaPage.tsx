@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Check, Loader2, Music, Plus, ThumbsUp } from 'lucide-react';
-import type { ConfiguracaoCasamento, PedidoMusica } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import type { ConfiguracaoCasamento, Evento, PedidoMusica } from '../types/database';
+import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
+import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
 import { GuestBottomNav } from '../components/GuestBottomNav';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 const VOTED_STORAGE_KEY = 'missao_casamento_votos_dj';
 
@@ -19,7 +22,9 @@ function readVotedIds(): Set<string> {
 }
 
 export function MusicaPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [songs, setSongs] = useState<PedidoMusica[]>([]);
   const [votedIds, setVotedIds] = useState<Set<string>>(readVotedIds);
@@ -33,23 +38,28 @@ export function MusicaPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, res] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase
-          .from('pedidos_musica')
-          .select('*')
-          .neq('status', 'bloqueada')
-          .order('votos', { ascending: false })
-          .order('criado_em', { ascending: true }),
-      ]);
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
       setConfig(cfg);
+
+      let query = supabase
+        .from('pedidos_musica')
+        .select('*')
+        .neq('status', 'bloqueada')
+        .order('votos', { ascending: false })
+        .order('criado_em', { ascending: true });
+      if (ev?.id) {
+        query = query.eq('evento_id', ev.id);
+      }
+
+      const res = await query;
       setSongs((res.data ?? []) as PedidoMusica[]);
     } catch (err) {
       console.error('Erro ao carregar pedidos de música:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -73,6 +83,7 @@ export function MusicaPage() {
           nome_convidado: cleanGuest,
           votos: 1,
           status: 'aprovada',
+          evento_id: evento?.id ?? null,
         })
         .select()
         .single();
@@ -137,9 +148,17 @@ export function MusicaPage() {
         <p className="font-editorial mt-3 text-xl italic text-warmgray">
           Conectando à pista de dança...
         </p>
-        <GuestBottomNav />
+        <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
       </div>
     );
+  }
+
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'dj',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
   }
 
   return (
@@ -279,7 +298,7 @@ export function MusicaPage() {
         </section>
       </div>
 
-      <GuestBottomNav />
+      <GuestBottomNav slug={evento?.slug ?? slug} modulos={evento?.modulos_ativos} />
     </div>
   );
 }

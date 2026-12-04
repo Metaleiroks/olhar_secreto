@@ -20,6 +20,7 @@ import {
 import { CARDAPIO_CATEGORIES, CARDAPIO_TAGS } from '../../pages/CardapioPage';
 
 interface AdminCardapioTabProps {
+  eventoId: string;
   items: CardapioItem[];
   onRefresh: () => Promise<void>;
 }
@@ -75,7 +76,11 @@ const PRESET_MENU_ITEMS = [
   },
 ];
 
-export function AdminCardapioTab({ items, onRefresh }: AdminCardapioTabProps) {
+export function AdminCardapioTab({
+  eventoId,
+  items,
+  onRefresh,
+}: AdminCardapioTabProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [editingItem, setEditingItem] = useState<CardapioItem | null>(null);
@@ -162,7 +167,7 @@ export function AdminCardapioTab({ items, onRefresh }: AdminCardapioTabProps) {
       } else {
         const { error } = await supabase
           .from('cardapio_itens')
-          .insert({ ...payload, ativo: true, curtidas: 0 });
+          .insert({ ...payload, ativo: true, curtidas: 0, evento_id: eventoId });
         if (error) throw new Error(error.message);
         setStatusMsg('Novo item adicionado ao cardápio!');
       }
@@ -223,6 +228,7 @@ export function AdminCardapioTab({ items, onRefresh }: AdminCardapioTabProps) {
         url_foto: '',
         ativo: true,
         curtidas: 0,
+        evento_id: eventoId,
       }));
       if (toInsert.length === 0) {
         setStatusMsg('Os pratos de exemplo já estão cadastrados.');

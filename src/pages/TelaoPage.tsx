@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Award,
@@ -12,8 +12,15 @@ import {
   Play,
   Sparkles,
 } from 'lucide-react';
-import type { Cartao, ConfiguracaoCasamento, Envio, QuizResposta } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import type {
+  Cartao,
+  ConfiguracaoCasamento,
+  Envio,
+  Evento,
+  QuizResposta,
+} from '../types/database';
+import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
+import { buildEventUrl, resolveEventoAndConfig } from '../lib/eventoScope';
 import { computeLiveRanking, formatRelativeTimePt } from '../lib/ranking';
 import { QrCodeImage } from '../components/QrCodeImage';
 
@@ -21,6 +28,8 @@ const POLL_INTERVAL_MS = 15_000;
 const SLIDE_DURATION_MS = 7_000;
 
 export function TelaoPage() {
+  const { slug } = useParams<{ slug?: string }>();
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [cartoes, setCartoes] = useState<Cartao[]>([]);
@@ -38,18 +47,30 @@ export function TelaoPage() {
 
   const fetchLive = useCallback(async () => {
     try {
-      const [cfg, enviosRes, cartoesRes, quizRes] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase
-          .from('envios')
-          .select('*')
-          .order('criado_em', { ascending: false }),
-        supabase.from('cartoes').select('*'),
-        supabase.from('quiz_respostas').select('*'),
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
+      setConfig(cfg);
+
+      let enviosQ = supabase
+        .from('envios')
+        .select('*')
+        .order('criado_em', { ascending: false });
+      let cartoesQ = supabase.from('cartoes').select('*');
+      let quizQ = supabase.from('quiz_respostas').select('*');
+
+      if (ev?.id) {
+        enviosQ = enviosQ.eq('evento_id', ev.id);
+        cartoesQ = cartoesQ.eq('evento_id', ev.id);
+        quizQ = quizQ.eq('evento_id', ev.id);
+      }
+
+      const [enviosRes, cartoesRes, quizRes] = await Promise.all([
+        enviosQ,
+        cartoesQ,
+        quizQ,
       ]);
 
       const fetchedEnvios = (enviosRes.data ?? []) as Envio[];
-      setConfig(cfg);
       setCartoes((cartoesRes.data ?? []) as Cartao[]);
       setQuizRespostas((quizRes.data ?? []) as QuizResposta[]);
       setEnvios(fetchedEnvios);
@@ -80,7 +101,7 @@ export function TelaoPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     fetchLive();
@@ -146,10 +167,11 @@ export function TelaoPage() {
   }
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const eventSlug = evento?.slug ?? slug;
   const qrUrl =
     qrMode === 'album' && config.permitir_album_convidados
-      ? `${origin}/album`
-      : `${origin}/`;
+      ? `${origin}${buildEventUrl(eventSlug, '/album')}`
+      : `${origin}${buildEventUrl(eventSlug, '')}`;
 
   const isCurrentNew =
     currentSlide !== null && newArrivalIds.has(String(currentSlide.id));

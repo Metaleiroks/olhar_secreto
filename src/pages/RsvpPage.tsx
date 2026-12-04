@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import {
@@ -10,11 +10,24 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import type { ConfiguracaoCasamento, Convidado, StatusRsvp } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import type {
+  ConfiguracaoCasamento,
+  Convidado,
+  Evento,
+  StatusRsvp,
+} from '../types/database';
+import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
+import {
+  buildEventUrl,
+  checkEventAvailability,
+  resolveEventoAndConfig,
+} from '../lib/eventoScope';
+import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 export function RsvpPage() {
+  const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
+  const [evento, setEvento] = useState<Evento | null>(null);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [convidados, setConvidados] = useState<Convidado[]>([]);
   const [search, setSearch] = useState('');
@@ -24,11 +37,19 @@ export function RsvpPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, gRes] = await Promise.all([
-        fetchWeddingConfig(),
-        supabase.from('convidados').select('*').order('nome', { ascending: true }),
-      ]);
+      const { evento: ev, config: cfg } = await resolveEventoAndConfig(slug);
+      setEvento(ev);
       setConfig(cfg);
+
+      let query = supabase
+        .from('convidados')
+        .select('*')
+        .order('nome', { ascending: true });
+      if (ev?.id) {
+        query = query.eq('evento_id', ev.id);
+      }
+
+      const gRes = await query;
       const list = (gRes.data ?? []) as Convidado[];
       setConvidados(list);
       const initialRest: Record<string, string> = {};
@@ -39,7 +60,7 @@ export function RsvpPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     loadData();
@@ -109,11 +130,19 @@ export function RsvpPage() {
     );
   }
 
+  const availability = checkEventAvailability(evento, {
+    moduleKey: 'convidados_mesas',
+    slugProvided: Boolean(slug),
+  });
+  if (!availability.allowed) {
+    return <EventUnavailableScreen evento={evento} availability={availability} />;
+  }
+
   return (
     <div className="min-h-[100dvh] px-5 py-8 sm:py-12">
       <div className="mx-auto max-w-lg">
         <Link
-          to="/"
+          to={buildEventUrl(evento?.slug ?? slug, '')}
           className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-card px-3.5 py-1.5 text-xs font-medium text-warmgray hover:text-ink"
         >
           <ArrowLeft className="h-3.5 w-3.5" />

@@ -14,6 +14,7 @@ import type { QuizPergunta, QuizResposta } from '../../types/database';
 import { supabase } from '../../lib/supabase';
 
 interface AdminQuizTabProps {
+  eventoId: string;
   perguntas: QuizPergunta[];
   respostas: QuizResposta[];
   onRefresh: () => Promise<void>;
@@ -71,6 +72,7 @@ const PRESET_QUIZ_QUESTIONS = [
 ];
 
 export function AdminQuizTab({
+  eventoId,
   perguntas,
   respostas,
   onRefresh,
@@ -128,7 +130,9 @@ export function AdminQuizTab({
         if (error) throw new Error(error.message);
         setStatusMsg('Pergunta atualizada!');
       } else {
-        const { error } = await supabase.from('quiz_perguntas').insert(payload);
+        const { error } = await supabase
+          .from('quiz_perguntas')
+          .insert({ ...payload, evento_id: eventoId });
         if (error) throw new Error(error.message);
         setStatusMsg('Pergunta adicionada ao Quiz!');
       }
@@ -152,7 +156,7 @@ export function AdminQuizTab({
       );
       const toInsert = PRESET_QUIZ_QUESTIONS.filter(
         (q) => !existing.has(q.pergunta.toLowerCase())
-      );
+      ).map((q) => ({ ...q, evento_id: eventoId }));
       if (toInsert.length === 0) {
         setStatusMsg('As 8 perguntas prontas já estão cadastradas!');
         return;

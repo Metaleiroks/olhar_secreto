@@ -9,6 +9,7 @@ import {
   Loader2,
   Printer,
   Save,
+  Settings2,
   UserCheck,
   Users,
   Wifi,
@@ -20,18 +21,21 @@ import type {
   Convidado,
   CronogramaItem,
   Envio,
+  Evento,
   Fornecedor,
   Mesa,
   Missao,
   PagamentoParcela,
   RankingAgente,
 } from '../../types/database';
+import { normalizeEvento } from '../../lib/eventoScope';
 import { formatCurrencyBRL, supabase } from '../../lib/supabase';
 
 type ReportKind = 'convidados' | 'cronograma' | 'financeiro';
 
 interface AdminOverviewTabProps {
   role: AdminRole;
+  evento: Evento;
   config: ConfiguracaoCasamento;
   cartoes: Cartao[];
   missoes: Missao[];
@@ -43,10 +47,13 @@ interface AdminOverviewTabProps {
   pagamentos: PagamentoParcela[];
   ranking: RankingAgente[];
   onConfigSaved: (updated: ConfiguracaoCasamento) => void;
+  onEventoSaved?: (updated: Evento) => void;
+  onOpenEventSettings?: () => void;
 }
 
 export function AdminOverviewTab({
   role,
+  evento,
   config,
   cartoes,
   missoes,
@@ -58,6 +65,8 @@ export function AdminOverviewTab({
   pagamentos,
   ranking,
   onConfigSaved,
+  onEventoSaved,
+  onOpenEventSettings,
 }: AdminOverviewTabProps) {
   const [nomesNoivos, setNomesNoivos] = useState(config.nomes_noivos);
   const [dataCasamento, setDataCasamento] = useState(config.data_casamento);
@@ -154,6 +163,21 @@ export function AdminOverviewTab({
 
     setSaving(true);
     try {
+      const { data: evData, error: evErr } = await supabase
+        .from('eventos')
+        .update({
+          nomes_noivos: cleanNames,
+          data_evento: dataCasamento.trim(),
+        })
+        .eq('id', evento.id)
+        .select()
+        .maybeSingle();
+
+      if (evErr) throw new Error(evErr.message);
+      if (evData && onEventoSaved) {
+        onEventoSaved(normalizeEvento(evData as Record<string, unknown>));
+      }
+
       const payload = {
         nomes_noivos: cleanNames,
         data_casamento: dataCasamento.trim(),
@@ -456,6 +480,25 @@ export function AdminOverviewTab({
                     placeholder="Ex.: amor2028"
                     className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
                   />
+                </div>
+
+                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-paper/55 px-4 py-3">
+                  <div>
+                    <p className="micro-label">LINK EXCLUSIVO DO EVENTO</p>
+                    <p className="mt-0.5 font-mono text-xs font-semibold text-ink">
+                      /e/{evento.slug}
+                    </p>
+                  </div>
+                  {onOpenEventSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenEventSettings}
+                      className="inline-flex items-center gap-2 rounded-xl border border-olive/35 bg-olive-soft px-3.5 py-2 text-xs font-semibold text-olive transition hover:bg-olive hover:text-white"
+                    >
+                      <Settings2 className="h-3.5 w-3.5" />
+                      Editar Módulos, PINs &amp; Validade
+                    </button>
+                  )}
                 </div>
               </div>
 

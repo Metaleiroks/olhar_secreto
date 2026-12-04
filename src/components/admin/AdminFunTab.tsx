@@ -3,6 +3,7 @@ import { saveAs } from 'file-saver';
 import {
   Ban,
   Check,
+  Copy,
   Download,
   Gift,
   Loader2,
@@ -20,10 +21,13 @@ import type {
   CotaGravata,
   PedidoMusica,
 } from '../../types/database';
+import { buildEventUrl } from '../../lib/eventoScope';
 import { formatCurrencyBRL, supabase } from '../../lib/supabase';
 
 interface AdminFunTabProps {
   role: AdminRole;
+  eventoId: string;
+  eventoSlug?: string;
   config: ConfiguracaoCasamento;
   cotas: CotaGravata[];
   contribuicoes: ContribuicaoGravata[];
@@ -43,6 +47,8 @@ const PRESET_COTAS = [
 
 export function AdminFunTab({
   role,
+  eventoId,
+  eventoSlug,
   config,
   cotas,
   contribuicoes,
@@ -62,7 +68,19 @@ export function AdminFunTab({
   const [cotaIcone, setCotaIcone] = useState('🥂');
 
   const [busy, setBusy] = useState(false);
+  const [copiedDjLink, setCopiedDjLink] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+
+  async function handleCopyDjUrl() {
+    const url = `${window.location.origin}${buildEventUrl(eventoSlug, '/dj')}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedDjLink(true);
+      window.setTimeout(() => setCopiedDjLink(false), 2200);
+    } catch {
+      // noop
+    }
+  }
 
   const totalArrecadado = contribuicoes.reduce(
     (sum, item) => sum + (Number(item.valor) || 0),
@@ -102,7 +120,7 @@ export function AdminFunTab({
       const existing = new Set(cotas.map((c) => c.titulo.trim().toLowerCase()));
       const toInsert = PRESET_COTAS.filter(
         (p) => !existing.has(p.titulo.toLowerCase())
-      ).map((p) => ({ ...p, ativa: true }));
+      ).map((p) => ({ ...p, ativa: true, evento_id: eventoId }));
 
       if (toInsert.length === 0) {
         setStatusMsg('As cotas divertidas já estão cadastradas!');
@@ -130,6 +148,7 @@ export function AdminFunTab({
         valor: Number(cotaValor) || 50,
         icone: cotaIcone.trim() || '🥂',
         ativa: true,
+        evento_id: eventoId,
       });
       if (error) throw new Error(error.message);
       setCotaTitulo('');
@@ -483,7 +502,9 @@ export function AdminFunTab({
       <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <p className="micro-label">PEDIDOS PARA O DJ (/musica)</p>
+            <p className="micro-label">
+              PEDIDOS PARA O DJ ({eventoSlug ? `/e/${eventoSlug}/musica` : '/musica'})
+            </p>
             <h2 className="font-editorial mt-1 flex items-center gap-2 text-2xl font-medium italic text-ink">
               <Music className="h-5 w-5 text-olive" />
               Fila de Músicas ({sortedSongs.length})
@@ -491,6 +512,14 @@ export function AdminFunTab({
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleCopyDjUrl}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-olive/35 bg-olive-soft px-3.5 py-2 text-xs font-semibold text-olive transition hover:bg-olive hover:text-white"
+            >
+              {copiedDjLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedDjLink ? 'Link do DJ Copiado!' : 'Copiar Link do Painel DJ'}
+            </button>
             <button
               type="button"
               disabled={sortedSongs.length === 0}
