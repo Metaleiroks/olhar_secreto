@@ -4,12 +4,34 @@ export interface ContatoUtil {
   telefone: string;
 }
 
+export type PermissionModuleKey =
+  | 'visao_geral'
+  | 'convidados'
+  | 'missoes'
+  | 'cartoes'
+  | 'cardapio'
+  | 'guia'
+  | 'fun'
+  | 'quiz'
+  | 'moderacao'
+  | 'recepcao'
+  | 'dj';
+
+export interface PermissoesEquipe {
+  cerimonialista?: PermissionModuleKey[];
+  recepcao?: PermissionModuleKey[];
+  dj?: PermissionModuleKey[];
+}
+
 export interface ConfiguracaoCasamento {
   id: number;
   nomes_noivos: string;
   data_casamento: string;
   pin_admin: string;
   pin_cerimonialista?: string | null;
+  pin_recepcao?: string | null;
+  pin_dj?: string | null;
+  permissoes_equipe?: PermissoesEquipe | null;
   permitir_album_convidados: boolean;
   permitir_videos: boolean;
   inicio_envios?: string | null;
@@ -17,12 +39,15 @@ export interface ConfiguracaoCasamento {
   chave_pix?: string | null;
   nome_titular_pix?: string | null;
   meta_gravata?: number | null;
+  orcamento_total?: number | null;
   endereco_evento?: string | null;
   link_maps?: string | null;
   link_waze?: string | null;
   dress_code?: string | null;
   paleta_cores?: string[] | null;
   contatos_uteis?: ContatoUtil[] | null;
+  wifi_nome?: string | null;
+  wifi_senha?: string | null;
 }
 
 export interface Missao {
@@ -71,6 +96,8 @@ export interface RankingAgente {
   total_cenas: number;
   missoes_principais: number;
   extras: number;
+  pontos_quiz: number;
+  pontos_totais: number;
   ultima_atividade: string;
 }
 
@@ -156,4 +183,50 @@ export interface TarefaCasal {
   concluida: boolean;
 }
 
-export type AdminRole = 'noivos' | 'cerimonialista';
+export interface Mesa {
+  id: string;
+  nome: string;
+  capacidade: number;
+  criado_em?: string;
+}
+
+export type LadoConvidado = 'Noiva' | 'Noivo' | 'Ambos';
+export type VinculoConvidado = 'Família' | 'Amigo' | 'Padrinho';
+export type StatusRsvp = 'Pendente' | 'Confirmado' | 'Recusado';
+export type StatusPresenca = 'Pendente' | 'Presente' | 'Faltou';
+
+export interface Convidado {
+  id: string;
+  nome: string;
+  familia: string;
+  lado: LadoConvidado | string;
+  vinculo: VinculoConvidado | string;
+  status_rsvp: StatusRsvp | string;
+  restricoes_alimentares: string;
+  musica_sugerida?: string;
+  mesa_id: string | null;
+  cartao_id: string | null;
+  chegou: boolean;
+  status_presenca: StatusPresenca | string;
+  horario_checkin: string | null;
+  criado_em?: string;
+}
+
+export interface QuizPergunta {
+  id: string;
+  pergunta: string;
+  opcoes: string[];
+  indice_correta: number;
+  ordem: number;
+}
+
+export interface QuizResposta {
+  id: string;
+  cartao_id: string | null;
+  nome_convidado: string;
+  acertos: number;
+  pontos_ganhos: number;
+  criado_em: string;
+}
+
+export type AdminRole = 'noivos' | 'cerimonialista' | 'recepcao' | 'dj';

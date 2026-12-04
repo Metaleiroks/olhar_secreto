@@ -2,12 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
+  Armchair,
   ArrowRight,
   Camera,
   Clock,
   Gift,
   Heart,
   HeartHandshake,
+  HelpCircle,
   Images,
   Lock,
   Music,
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 import type { ConfiguracaoCasamento } from '../types/database';
+import { WifiCard } from '../components/WifiCard';
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -225,13 +228,31 @@ export function HomePage() {
             </Link>
             <Link
               to="/recados"
-              className="col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white sm:col-span-2"
+              className="flex items-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white"
             >
               <HeartHandshake className="h-4 w-4 shrink-0 text-olive" />
-              Cofre de Memórias (Recados &amp; Áudio)
+              Recados &amp; Áudio
+            </Link>
+            <Link
+              to="/quiz"
+              className="flex items-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white"
+            >
+              <HelpCircle className="h-4 w-4 shrink-0 text-olive" />
+              Quiz do Casal
+            </Link>
+            <Link
+              to="/mesas"
+              className="col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white sm:col-span-3"
+            >
+              <Armchair className="h-4 w-4 shrink-0 text-olive" />
+              Encontrar minha Mesa
             </Link>
           </div>
         </section>
+
+        <div className="mt-5">
+          <WifiCard config={config} />
+        </div>
       </motion.main>
 
       {/* Rodapé discreto com cadeado para /admin */}

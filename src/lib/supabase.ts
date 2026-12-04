@@ -22,17 +22,27 @@ export const DEFAULT_CONFIG: ConfiguracaoCasamento = {
   data_casamento: '2026',
   pin_admin: '1234',
   pin_cerimonialista: '5678',
+  pin_recepcao: '2222',
+  pin_dj: '3333',
+  permissoes_equipe: {
+    dj: ['dj'],
+    recepcao: ['recepcao'],
+    cerimonialista: ['convidados', 'cartoes', 'moderacao', 'recepcao'],
+  },
   permitir_album_convidados: true,
   permitir_videos: false,
   chave_pix: '',
   nome_titular_pix: 'Vitória & Luis',
   meta_gravata: 5000,
+  orcamento_total: 50000,
   endereco_evento: '',
   link_maps: '',
   link_waze: '',
   dress_code: 'Esporte Fino',
   paleta_cores: ['#5D6B42', '#D4C5B0', '#8C7A6B', '#2C2C2A'],
   contatos_uteis: [],
+  wifi_nome: '',
+  wifi_senha: '',
 };
 
 export async function fetchWeddingConfig(): Promise<ConfiguracaoCasamento> {

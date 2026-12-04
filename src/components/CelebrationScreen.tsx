@@ -66,6 +66,7 @@ export function CelebrationScreen({
   const position = currentIndex >= 0 ? currentIndex + 1 : ranking.length + 1;
   const totalCenas =
     currentStats?.total_cenas ?? completedMissionIds.size + extrasCount;
+  const totalPontos = currentStats?.pontos_totais ?? totalCenas * 50;
 
   const remainingMissions = missoesDoCartao.filter(
     (m) => !completedMissionIds.has(String(m.id))
@@ -116,7 +117,8 @@ export function CelebrationScreen({
           Você está em <span className="font-semibold">{position}.º</span> no casamento com{' '}
           <span className="font-semibold">
             {totalCenas} {totalCenas === 1 ? 'cena' : 'cenas'}
-          </span>
+          </span>{' '}
+          <span className="text-olive">({totalPontos} pts)</span>
         </p>
         <p className="font-editorial mt-0.5 text-base italic text-warmgray">
           {motivationalLine}
@@ -181,7 +183,7 @@ export function CelebrationScreen({
       <div className="mt-4 rounded-2xl border border-hairline bg-card p-5 shadow-editorial">
         <div className="flex items-center justify-between border-b border-hairline pb-3">
           <span className="micro-label">TOP 10 AGENTES</span>
-          <span className="micro-label">CENAS</span>
+          <span className="micro-label">PONTOS</span>
         </div>
 
         {ranking.length === 0 ? (
@@ -203,17 +205,23 @@ export function CelebrationScreen({
                     <span className="w-5 text-xs font-medium tabular-nums text-warmgray">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
-                    <span className="truncate text-sm text-ink">
-                      {agent.nome_convidado}
-                    </span>
+                    <div className="min-w-0">
+                      <span className="block truncate text-sm text-ink">
+                        {agent.nome_convidado}
+                      </span>
+                      <span className="block text-[10px] text-warmgray">
+                        {agent.total_cenas} {agent.total_cenas === 1 ? 'cena' : 'cenas'}
+                        {agent.pontos_quiz > 0 ? ` · +${agent.pontos_quiz} quiz` : ''}
+                      </span>
+                    </div>
                     {isMe && (
                       <span className="shrink-0 rounded-full bg-olive px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
                         Você
                       </span>
                     )}
                   </div>
-                  <span className="ml-3 text-sm font-semibold tabular-nums text-ink">
-                    {agent.total_cenas}
+                  <span className="ml-3 text-sm font-semibold tabular-nums text-olive">
+                    {agent.pontos_totais} pts
                   </span>
                 </li>
               );

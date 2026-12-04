@@ -12,7 +12,7 @@ import {
   Play,
   Sparkles,
 } from 'lucide-react';
-import type { Cartao, ConfiguracaoCasamento, Envio } from '../types/database';
+import type { Cartao, ConfiguracaoCasamento, Envio, QuizResposta } from '../types/database';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 import { computeLiveRanking, formatRelativeTimePt } from '../lib/ranking';
 import { QrCodeImage } from '../components/QrCodeImage';
@@ -24,6 +24,7 @@ export function TelaoPage() {
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [cartoes, setCartoes] = useState<Cartao[]>([]);
+  const [quizRespostas, setQuizRespostas] = useState<QuizResposta[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -37,18 +38,20 @@ export function TelaoPage() {
 
   const fetchLive = useCallback(async () => {
     try {
-      const [cfg, enviosRes, cartoesRes] = await Promise.all([
+      const [cfg, enviosRes, cartoesRes, quizRes] = await Promise.all([
         fetchWeddingConfig(),
         supabase
           .from('envios')
           .select('*')
           .order('criado_em', { ascending: false }),
         supabase.from('cartoes').select('*'),
+        supabase.from('quiz_respostas').select('*'),
       ]);
 
       const fetchedEnvios = (enviosRes.data ?? []) as Envio[];
       setConfig(cfg);
       setCartoes((cartoesRes.data ?? []) as Cartao[]);
+      setQuizRespostas((quizRes.data ?? []) as QuizResposta[]);
       setEnvios(fetchedEnvios);
 
       // Detecta novas fotos desde a última atualização (15s)
@@ -94,8 +97,8 @@ export function TelaoPage() {
   }, []);
 
   const ranking = useMemo(
-    () => computeLiveRanking(cartoes, envios),
-    [cartoes, envios]
+    () => computeLiveRanking(cartoes, envios, quizRespostas),
+    [cartoes, envios, quizRespostas]
   );
 
   const safeIndex = envios.length > 0 ? currentIndex % envios.length : 0;
@@ -389,7 +392,7 @@ export function TelaoPage() {
                     </div>
                   </div>
                   <span className="ml-2 rounded-full bg-olive-soft px-2.5 py-0.5 text-xs font-semibold tabular-nums text-olive">
-                    {agent.total_cenas}
+                    {agent.pontos_totais} pts
                   </span>
                 </li>
               ))}

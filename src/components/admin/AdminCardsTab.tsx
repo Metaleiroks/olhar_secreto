@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
+  CheckSquare,
   Download,
   ExternalLink,
   Eye,
@@ -12,7 +14,10 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Square,
+  Tag,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
   X,
@@ -22,6 +27,7 @@ import type {
   Cartao,
   CartaoMissao,
   ConfiguracaoCasamento,
+  Convidado,
   Envio,
   Missao,
 } from '../../types/database';
@@ -29,6 +35,7 @@ import {
   CARD_DESIGN_STYLES,
   distributeBalancedMissions,
   downloadAllCardsPngZip,
+  downloadFavorTagPng,
   downloadSingleCardPng,
   downloadTableDisplayPng,
   generateUniqueShortCode,
@@ -42,8 +49,12 @@ import {
   TABLE_DISPLAY_OPTIONS,
   type TableDisplayTarget,
 } from '../PrintableTableDisplay';
+import {
+  PrintableFavorTag,
+  type FavorTagShape,
+} from '../PrintableFavorTag';
 
-type GeneratorMode = 'lista' | 'avulsos';
+type GeneratorMode = 'convidados' | 'lista' | 'avulsos';
 type CardProgressStatus = 'concluido' | 'em_andamento' | 'nao_acessou';
 type StatusFilter = 'todos' | CardProgressStatus;
 
@@ -60,6 +71,7 @@ interface AdminCardsTabProps {
   cartaoMissoes: CartaoMissao[];
   missoes: Missao[];
   envios: Envio[];
+  convidados: Convidado[];
   designStyle: CardDesignStyle;
   onChangeDesignStyle: (style: CardDesignStyle) => void;
   onRefresh: () => Promise<void>;
@@ -73,11 +85,15 @@ export function AdminCardsTab({
   cartaoMissoes,
   missoes,
   envios,
+  convidados,
   designStyle,
   onChangeDesignStyle,
   onRefresh,
 }: AdminCardsTabProps) {
-  const [generatorMode, setGeneratorMode] = useState<GeneratorMode>('lista');
+  const [generatorMode, setGeneratorMode] = useState<GeneratorMode>('convidados');
+  const [guestImportFilter, setGuestImportFilter] = useState<'confirmados' | 'todos'>(
+    'confirmados'
+  );
   const [guestListText, setGuestListText] = useState('');
   const [batchQuantity, setBatchQuantity] = useState(15);
   const [missionsPerCard, setMissionsPerCard] = useState<number>(5);
@@ -88,11 +104,24 @@ export function AdminCardsTab({
   const [printScope, setPrintScope] = useState<'todos' | 'filtrados'>('todos');
   const [showPrintPreview, setShowPrintPreview] = useState(false);
 
-  const [printMode, setPrintMode] = useState<'cards' | 'displays'>('cards');
+  // Seleção em massa e confirmação de exclusão
+  const [selectedCardIds, setSelectedCardIds] = useState<Set<string>>(new Set());
+  const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState<
+    null | 'selected' | 'all'
+  >(null);
+  const [deletingBulk, setDeletingBulk] = useState(false);
+
+  // Displays de Mesa A5 e Tags de Lembrancinha
+  const [printMode, setPrintMode] = useState<'cards' | 'displays' | 'tags'>('cards');
   const [displayRoute, setDisplayRoute] = useState<TableDisplayTarget>('/cardapio');
   const [displayCopies, setDisplayCopies] = useState(2);
   const [showDisplayPreview, setShowDisplayPreview] = useState(false);
   const [displayPngBusy, setDisplayPngBusy] = useState(false);
+
+  const [tagShape, setTagShape] = useState<FavorTagShape>('redonda');
+  const [tagCopies, setTagCopies] = useState(12);
+  const [showTagPreview, setShowTagPreview] = useState(false);
+  const [tagPngBusy, setTagPngBusy] = useState(false);
 
   const [editingGuestCardId, setEditingGuestCardId] = useState<
     number | string | null
@@ -110,7 +139,28 @@ export function AdminCardsTab({
   } | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
 
-  // Nomes detectados na caixa de importação (1 por linha, ignorando linhas vazias)
+  // Convidados da aba Convidados que ainda não têm cartão
+  const eligibleGuestsAll = useMemo(
+    () =>
+      convidados.filter(
+        (g) => !g.cartao_id && g.status_rsvp !== 'Recusado'
+      ),
+    [convidados]
+  );
+
+  const eligibleGuestsConfirmed = useMemo(
+    () =>
+      convidados.filter(
+        (g) => !g.cartao_id && g.status_rsvp === 'Confirmado'
+      ),
+    [convidados]
+  );
+
+  const guestsToImport =
+    guestImportFilter === 'confirmados'
+      ? eligibleGuestsConfirmed
+      : eligibleGuestsAll;
+
   const parsedGuestNames = useMemo(() => {
     return guestListText
       .split(/\r?\n/)
@@ -129,7 +179,6 @@ export function AdminCardsTab({
     return map;
   }, [missoes]);
 
-  // Agrupa envios por cartao_id para calcular status ao vivo de cada convidado
   const enviosByCardId = useMemo(() => {
     const map = new Map<string, Envio[]>();
     for (const envio of envios) {
@@ -239,7 +288,6 @@ export function AdminCardsTab({
     return enrichedCards;
   }, [isFilterActive, printScope, filteredCards, enrichedCards]);
 
-  // Agrupamento em páginas A4 de 4 cartões por folha
   const a4Pages = useMemo(() => {
     const pages: PrintableCardData[][] = [];
     for (let i = 0; i < cardsForPrintAndExport.length; i += 4) {
@@ -247,6 +295,30 @@ export function AdminCardsTab({
     }
     return pages;
   }, [cardsForPrintAndExport]);
+
+  const displayPages = useMemo(() => {
+    const count = Math.min(40, Math.max(2, Number(displayCopies) || 2));
+    const list = Array.from({ length: count }, (_, idx) => idx);
+    const pages: number[][] = [];
+    for (let i = 0; i < list.length; i += 2) {
+      pages.push(list.slice(i, i + 2));
+    }
+    return pages;
+  }, [displayCopies]);
+
+  const tagPages = useMemo(() => {
+    const count = Math.min(120, Math.max(12, Number(tagCopies) || 12));
+    const list = Array.from({ length: count }, (_, idx) => idx);
+    const pages: number[][] = [];
+    for (let i = 0; i < list.length; i += 12) {
+      pages.push(list.slice(i, i + 12));
+    }
+    return pages;
+  }, [tagCopies]);
+
+  const allVisibleSelected =
+    filteredCards.length > 0 &&
+    filteredCards.every((item) => selectedCardIds.has(String(item.cartao.id)));
 
   async function ensurePresetMissionsIfNeeded(requiredCount: number): Promise<Missao[]> {
     if (activeMissions.length >= requiredCount) return activeMissions;
@@ -275,8 +347,10 @@ export function AdminCardsTab({
     return (data ?? []) as Missao[];
   }
 
-  async function generateCardsWithGuestNames(guestNames: (string | null)[]) {
-    if (guestNames.length === 0) return;
+  async function generateCardsForEntries(
+    entries: { nome: string | null; convidadoId?: string }[]
+  ) {
+    if (entries.length === 0) return;
 
     setGenerating(true);
     setStatusMsg('');
@@ -298,13 +372,12 @@ export function AdminCardsTab({
         0
       );
 
-      const newCardsPayload = guestNames.map((guestName, idx) => ({
+      const newCardsPayload = entries.map((entry, idx) => ({
         codigo: generateUniqueShortCode(existingCodes),
         numero_agente: maxAgent + idx + 1,
-        nome_convidado: guestName,
+        nome_convidado: entry.nome,
       }));
 
-      // Insere os cartões em lotes de 100 para lidar com 130+ convidados com tranquilidade
       const insertedCards: Cartao[] = [];
       for (let i = 0; i < newCardsPayload.length; i += 100) {
         const chunk = newCardsPayload.slice(i, i + 100);
@@ -351,10 +424,31 @@ export function AdminCardsTab({
         const { error: linksErr } = await supabase
           .from('cartoes_missoes')
           .insert(chunk);
-
         if (linksErr) {
           throw new Error(`Erro ao vincular missões aos cartões: ${linksErr.message}`);
         }
+      }
+
+      // Vincula convidados.cartao_id quando os cartões vieram da aba Convidados
+      const guestLinks = entries
+        .map((entry, idx) => ({
+          convidadoId: entry.convidadoId,
+          cartaoId: orderedInserted[idx]?.id,
+        }))
+        .filter(
+          (pair): pair is { convidadoId: string; cartaoId: number | string } =>
+            Boolean(pair.convidadoId && pair.cartaoId)
+        );
+
+      if (guestLinks.length > 0) {
+        await Promise.all(
+          guestLinks.map((pair) =>
+            supabase
+              .from('convidados')
+              .update({ cartao_id: pair.cartaoId })
+              .eq('id', pair.convidadoId)
+          )
+        );
       }
 
       await onRefresh();
@@ -378,17 +472,87 @@ export function AdminCardsTab({
     }
   }
 
-  async function handleGenerateFromGuestList() {
-    if (parsedGuestNames.length === 0) {
-      setStatusMsg('Cole ao menos 1 nome na lista de convidados.');
+  async function handleImportFromGuestsTab() {
+    if (guestsToImport.length === 0) {
+      setStatusMsg('Não há convidados elegíveis sem cartão neste filtro.');
       return;
     }
-    await generateCardsWithGuestNames(parsedGuestNames);
+    await generateCardsForEntries(
+      guestsToImport.map((g) => ({ nome: g.nome, convidadoId: g.id }))
+    );
+  }
+
+  async function handleGenerateFromManualList() {
+    if (parsedGuestNames.length === 0) {
+      setStatusMsg('Cole ao menos 1 nome na lista.');
+      return;
+    }
+    await generateCardsForEntries(
+      parsedGuestNames.map((nome) => ({ nome }))
+    );
   }
 
   async function handleGenerateBlankBatch() {
     const qty = Math.min(250, Math.max(1, Number(batchQuantity) || 1));
-    await generateCardsWithGuestNames(Array.from({ length: qty }, () => null));
+    await generateCardsForEntries(
+      Array.from({ length: qty }, () => ({ nome: null }))
+    );
+  }
+
+  async function deleteCardsBatch(ids: (number | string)[]) {
+    if (ids.length === 0) return;
+    setDeletingBulk(true);
+    setStatusMsg('');
+    try {
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        await supabase
+          .from('convidados')
+          .update({ cartao_id: null })
+          .in('cartao_id', chunk);
+        await supabase
+          .from('quiz_respostas')
+          .update({ cartao_id: null })
+          .in('cartao_id', chunk);
+        await supabase.from('envios').delete().in('cartao_id', chunk);
+        await supabase.from('cartoes_missoes').delete().in('cartao_id', chunk);
+        const { error } = await supabase.from('cartoes').delete().in('id', chunk);
+        if (error) throw new Error(error.message);
+      }
+      setSelectedCardIds(new Set());
+      setBulkDeleteConfirm(null);
+      await onRefresh();
+      setStatusMsg(
+        `${ids.length} ${
+          ids.length === 1 ? 'cartão excluído' : 'cartões excluídos'
+        } com sucesso.`
+      );
+    } catch (err) {
+      setStatusMsg(
+        err instanceof Error ? err.message : 'Erro ao excluir cartões em massa.'
+      );
+    } finally {
+      setDeletingBulk(false);
+    }
+  }
+
+  function toggleCardSelection(idStr: string) {
+    setSelectedCardIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(idStr)) next.delete(idStr);
+      else next.add(idStr);
+      return next;
+    });
+  }
+
+  function handleToggleSelectAllVisible() {
+    if (allVisibleSelected) {
+      setSelectedCardIds(new Set());
+    } else {
+      setSelectedCardIds(
+        new Set(filteredCards.map((item) => String(item.cartao.id)))
+      );
+    }
   }
 
   async function handleSaveGuestName(cartaoId: number | string) {
@@ -468,7 +632,7 @@ export function AdminCardsTab({
     }
   }
 
-  async function handleDeleteCard(cartao: Cartao) {
+  async function handleDeleteSingleCard(cartao: Cartao) {
     if (
       !window.confirm(
         `Excluir o cartão Agente Nº ${cartao.numero_agente} (${cartao.codigo})?`
@@ -476,18 +640,7 @@ export function AdminCardsTab({
     ) {
       return;
     }
-
-    try {
-      await supabase.from('cartoes_missoes').delete().eq('cartao_id', cartao.id);
-      await supabase.from('envios').delete().eq('cartao_id', cartao.id);
-      const { error } = await supabase.from('cartoes').delete().eq('id', cartao.id);
-      if (error) throw new Error(error.message);
-      await onRefresh();
-    } catch (err) {
-      setStatusMsg(
-        err instanceof Error ? err.message : 'Erro ao excluir cartão.'
-      );
-    }
+    await deleteCardsBatch([cartao.id]);
   }
 
   async function handleDownloadPng(item: PrintableCardData) {
@@ -538,25 +691,19 @@ export function AdminCardsTab({
     }
   }
 
-  function handlePrintCards() {
-    setPrintMode('cards');
-    window.setTimeout(() => window.print(), 80);
-  }
-
-  function handlePrintDisplays() {
-    setPrintMode('displays');
-    window.setTimeout(() => window.print(), 80);
-  }
-
-  const displayPages = useMemo(() => {
-    const count = Math.min(40, Math.max(2, Number(displayCopies) || 2));
-    const list = Array.from({ length: count }, (_, idx) => idx);
-    const pages: number[][] = [];
-    for (let i = 0; i < list.length; i += 2) {
-      pages.push(list.slice(i, i + 2));
+  async function handleDownloadFavorTagPng() {
+    setTagPngBusy(true);
+    try {
+      await downloadFavorTagPng(config.nomes_noivos, tagShape, designStyle);
+    } finally {
+      setTagPngBusy(false);
     }
-    return pages;
-  }, [displayCopies]);
+  }
+
+  function handlePrintMode(mode: 'cards' | 'displays' | 'tags') {
+    setPrintMode(mode);
+    window.setTimeout(() => window.print(), 90);
+  }
 
   const statusBadge = (status: CardProgressStatus) => {
     if (status === 'concluido') {
@@ -618,8 +765,21 @@ export function AdminCardsTab({
               </div>
             </div>
 
-            {/* Alternador de modo: Lista de Convidados vs Avulsos */}
+            {/* Alternador de modo */}
             <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setGeneratorMode('convidados')}
+                className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-xs font-semibold transition ${
+                  generatorMode === 'convidados'
+                    ? 'bg-olive text-white shadow-sm'
+                    : 'border border-hairline bg-paper/70 text-warmgray hover:text-ink'
+                }`}
+              >
+                <UserCheck className="h-3.5 w-3.5" />
+                Importar da Aba Convidados
+              </button>
+
               <button
                 type="button"
                 onClick={() => setGeneratorMode('lista')}
@@ -630,7 +790,7 @@ export function AdminCardsTab({
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
-                Importar Lista de Convidados
+                Colar Lista Manual
               </button>
 
               <button
@@ -647,11 +807,74 @@ export function AdminCardsTab({
               </button>
             </div>
 
-            {generatorMode === 'lista' ? (
+            {generatorMode === 'convidados' && (
+              <div className="mt-4 space-y-4 rounded-2xl border border-hairline bg-paper/55 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-ink">
+                      Sincronizado com a aba Convidados &amp; Mesas
+                    </p>
+                    <p className="text-xs text-warmgray">
+                      Gera 1 cartão único para cada convidado sem cartão e vincula
+                      automaticamente no cadastro.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-olive-soft px-3 py-1 text-xs font-semibold text-olive">
+                    {guestsToImport.length}{' '}
+                    {guestsToImport.length === 1
+                      ? 'convidado pronto'
+                      : 'convidados prontos'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGuestImportFilter('confirmados')}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                      guestImportFilter === 'confirmados'
+                        ? 'bg-ink text-white'
+                        : 'border border-hairline bg-white text-warmgray hover:text-ink'
+                    }`}
+                  >
+                    Apenas Confirmados sem cartão ({eligibleGuestsConfirmed.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGuestImportFilter('todos')}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                      guestImportFilter === 'todos'
+                        ? 'bg-ink text-white'
+                        : 'border border-hairline bg-white text-warmgray hover:text-ink'
+                    }`}
+                  >
+                    Todos sem cartão ({eligibleGuestsAll.length})
+                  </button>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={generating || guestsToImport.length === 0}
+                    onClick={handleImportFromGuestsTab}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-olive px-5 py-3 text-xs font-semibold uppercase tracking-[0.15em] text-white transition hover:bg-olive-hover disabled:opacity-55"
+                  >
+                    {generating ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Plus className="h-4 w-4" />
+                    )}
+                    Gerar Cartões da Aba Convidados ({guestsToImport.length})
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {generatorMode === 'lista' && (
               <div className="mt-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs text-warmgray">
-                    Cole os nomes dos convidados abaixo (um nome por linha):
+                    Cole nomes manualmente (um nome por linha):
                   </label>
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-semibold ${
@@ -666,24 +889,18 @@ export function AdminCardsTab({
                 </div>
 
                 <textarea
-                  rows={6}
+                  rows={5}
                   value={guestListText}
                   onChange={(e) => setGuestListText(e.target.value)}
-                  placeholder={
-                    'Tio Marcos\nTia Cláudia\nMariana Silva\nPedro Henrique\n...'
-                  }
+                  placeholder={'Tio Marcos\nTia Cláudia\nMariana Silva...'}
                   className="w-full rounded-2xl border border-hairline bg-paper/60 p-3.5 text-sm leading-relaxed text-ink placeholder:text-warmgray/60 focus:border-olive focus:bg-white focus:outline-none"
                 />
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-[11px] text-warmgray">
-                    Será criado 1 cartão único por linha já com o nome impresso e{' '}
-                    {missionsPerCard} missões sorteadas de forma equilibrada.
-                  </p>
+                <div className="flex justify-end">
                   <button
                     type="button"
                     disabled={generating || parsedGuestNames.length === 0}
-                    onClick={handleGenerateFromGuestList}
+                    onClick={handleGenerateFromManualList}
                     className="inline-flex items-center justify-center gap-2 rounded-2xl bg-olive px-5 py-3 text-xs font-semibold uppercase tracking-[0.15em] text-white transition hover:bg-olive-hover disabled:opacity-55"
                   >
                     {generating ? (
@@ -695,12 +912,13 @@ export function AdminCardsTab({
                   </button>
                 </div>
               </div>
-            ) : (
+            )}
+
+            {generatorMode === 'avulsos' && (
               <div className="mt-4 space-y-4">
                 <p className="text-xs leading-relaxed text-warmgray">
-                  Ideal para gerar cartões extras de reserva para convidados de última
-                  hora. Quando o convidado escanear o QR Code, o sistema perguntará o
-                  nome dele na hora.
+                  Cartões extras de reserva sem nome impresso (para convidados de
+                  última hora).
                 </p>
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -748,7 +966,7 @@ export function AdminCardsTab({
           <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
             <p className="micro-label">ESTILO DE PAPELARIA</p>
             <h3 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
-              Design do Cartão
+              Design Unificado
             </h3>
             <div className="mt-3 space-y-2">
               {CARD_DESIGN_STYLES.map((style) => {
@@ -785,15 +1003,14 @@ export function AdminCardsTab({
           </div>
         )}
 
-        {/* Barra de Impressão A4 e Exportação Cricut */}
+        {/* 1) Impressão de Cartões A4 (4 por folha) */}
         <div className="flex flex-col justify-between gap-4 rounded-3xl border border-hairline bg-card p-5 shadow-editorial lg:flex-row lg:items-center">
           <div>
-            <p className="micro-label">IMPRESSÃO A4 &amp; CRICUT DESIGN SPACE</p>
+            <p className="micro-label">1. CARTÕES DE MISSÃO (4 POR FOLHA A4)</p>
             <p className="mt-1 text-sm text-ink">
               <strong>{cardsForPrintAndExport.length}</strong> cartões no lote de
               impressão ({a4Pages.length}{' '}
-              {a4Pages.length === 1 ? 'folha A4' : 'folhas A4'} com 4 cartões por
-              folha e guias pontilhadas)
+              {a4Pages.length === 1 ? 'folha A4' : 'folhas A4'} com guias pontilhadas)
             </p>
             {isFilterActive && (
               <div className="mt-2 flex items-center gap-2 text-xs">
@@ -857,7 +1074,7 @@ export function AdminCardsTab({
             <button
               type="button"
               disabled={cardsForPrintAndExport.length === 0}
-              onClick={handlePrintCards}
+              onClick={() => handlePrintMode('cards')}
               className="inline-flex items-center gap-1.5 rounded-xl bg-olive px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-white transition hover:bg-olive-hover disabled:opacity-50"
             >
               <Printer className="h-4 w-4" />
@@ -866,18 +1083,54 @@ export function AdminCardsTab({
           </div>
         </div>
 
-        {/* Seção Displays de Mesa A5 (2 por folha A4) */}
+        {showPrintPreview && cardsForPrintAndExport.length > 0 && (
+          <div className="space-y-6 rounded-3xl border border-hairline bg-paper p-6">
+            <div className="flex items-center justify-between">
+              <p className="micro-label">
+                PRÉVIA DE IMPRESSÃO A4 (4 CARTÕES POR FOLHA COM LINHA DE CORTE)
+              </p>
+              <button
+                type="button"
+                onClick={() => handlePrintMode('cards')}
+                className="text-xs font-semibold text-olive underline"
+              >
+                Imprimir agora
+              </button>
+            </div>
+            <div className="space-y-6 overflow-x-auto">
+              {a4Pages.slice(0, 3).map((pageCards, pageIdx) => (
+                <div
+                  key={pageIdx}
+                  className="mx-auto grid w-full max-w-[780px] grid-cols-1 gap-0 rounded-lg border border-hairline bg-white p-4 shadow-editorial sm:grid-cols-2"
+                >
+                  {pageCards.map((item) => (
+                    <div
+                      key={String(item.cartao.id)}
+                      className="border border-dashed border-[#C7C0B5] p-3"
+                    >
+                      <PrintableWeddingCard
+                        cartao={item.cartao}
+                        missoes={item.missoes}
+                        nomesNoivos={config.nomes_noivos}
+                        dataCasamento={config.data_casamento}
+                        designStyle={designStyle}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 2) Displays de Mesa A5 (2 por folha A4) */}
         <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div>
-              <p className="micro-label">DISPLAYS DE MESA (FORMATO A5 — 2 POR FOLHA A4)</p>
+              <p className="micro-label">2. DISPLAYS DE MESA (FORMATO A5 — 2 POR FOLHA A4)</p>
               <h3 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
                 Placas de Mesa com QR Code
               </h3>
-              <p className="mt-1 text-xs text-warmgray">
-                Imprima placas A5 (2 por folha A4 paisagem com linha de corte) no
-                mesmo estilo visual dos cartões para colocar nas mesas.
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -906,7 +1159,7 @@ export function AdminCardsTab({
 
               <button
                 type="button"
-                onClick={handlePrintDisplays}
+                onClick={() => handlePrintMode('displays')}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-white transition hover:bg-olive"
               >
                 <Printer className="h-4 w-4" />
@@ -940,7 +1193,7 @@ export function AdminCardsTab({
             </div>
 
             <div>
-              <label className="micro-label block">Quantidade de displays</label>
+              <label className="micro-label block">Quantidade</label>
               <input
                 type="number"
                 min={2}
@@ -948,16 +1201,13 @@ export function AdminCardsTab({
                 step={2}
                 value={displayCopies}
                 onChange={(e) => setDisplayCopies(Number(e.target.value))}
-                className="mt-1.5 w-28 rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold text-ink focus:border-olive focus:bg-white focus:outline-none"
+                className="mt-1.5 w-24 rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold text-ink"
               />
             </div>
           </div>
 
           {showDisplayPreview && (
             <div className="mt-5 rounded-2xl border border-hairline bg-paper p-5">
-              <p className="micro-label mb-3">
-                PRÉVIA DE IMPRESSÃO (2 DISPLAYS A5 POR FOLHA A4)
-              </p>
               <div className="mx-auto grid max-w-[780px] grid-cols-1 gap-0 rounded-lg border border-hairline bg-white p-4 shadow-editorial sm:grid-cols-2">
                 {[0, 1].map((idx) => (
                   <div key={idx} className="border border-dashed border-[#C7C0B5] p-3">
@@ -974,54 +1224,111 @@ export function AdminCardsTab({
           )}
         </div>
 
-        {/* Prévia visual em tela da folha A4 (opcional) */}
-        {showPrintPreview && cardsForPrintAndExport.length > 0 && (
-          <div className="space-y-6 rounded-3xl border border-hairline bg-paper p-6">
-            <div className="flex items-center justify-between">
-              <p className="micro-label">
-                PRÉVIA DE IMPRESSÃO A4 (4 CARTÕES POR FOLHA COM LINHA DE CORTE)
+        {/* 3) Tags de Lembrancinha para Cricut (12 por folha A4) */}
+        <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <div>
+              <p className="micro-label">3. TAGS DE LEMBRANCINHA (12 POR FOLHA A4 · CRICUT)</p>
+              <h3 className="font-editorial mt-1 flex items-center gap-2 text-2xl font-medium italic text-ink">
+                <Tag className="h-5 w-5 text-olive" />
+                Tags com QR Code do Álbum (/album)
+              </h3>
+              <p className="mt-1 text-xs text-warmgray">
+                Folha A4 com 12 tags, marcação de furinho no topo, guias de corte e
+                exportação individual em PNG para Cricut Design Space.
               </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handlePrintCards}
-                className="text-xs font-semibold text-olive underline"
+                onClick={() => setShowTagPreview((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-paper/70 px-3.5 py-2.5 text-xs font-semibold text-ink transition hover:border-olive/50"
               >
-                Imprimir agora
+                <Eye className="h-4 w-4 text-olive" />
+                {showTagPreview ? 'Ocultar Prévia' : 'Prévia da Tag'}
+              </button>
+
+              <button
+                type="button"
+                disabled={tagPngBusy}
+                onClick={handleDownloadFavorTagPng}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-paper/70 px-3.5 py-2.5 text-xs font-semibold text-ink transition hover:border-olive/50 disabled:opacity-50"
+              >
+                {tagPngBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-olive" />
+                ) : (
+                  <Download className="h-4 w-4 text-olive" />
+                )}
+                PNG Tag Cricut
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePrintMode('tags')}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-white transition hover:bg-olive"
+              >
+                <Printer className="h-4 w-4" />
+                Imprimir 12 Tags / A4
               </button>
             </div>
-            <div className="space-y-6 overflow-x-auto">
-              {a4Pages.slice(0, 3).map((pageCards, pageIdx) => (
-                <div
-                  key={pageIdx}
-                  className="mx-auto grid w-full max-w-[780px] grid-cols-1 gap-0 rounded-lg border border-hairline bg-white p-4 shadow-editorial sm:grid-cols-2"
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-end gap-4 border-t border-hairline pt-4">
+            <div>
+              <label className="micro-label block">Formato da Tag</label>
+              <div className="mt-1.5 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTagShape('redonda')}
+                  className={`rounded-full px-4 py-1.5 text-xs font-medium ${
+                    tagShape === 'redonda'
+                      ? 'bg-olive text-white'
+                      : 'border border-hairline bg-paper text-warmgray'
+                  }`}
                 >
-                  {pageCards.map((item) => (
-                    <div
-                      key={String(item.cartao.id)}
-                      className="border border-dashed border-[#C7C0B5] p-3"
-                    >
-                      <PrintableWeddingCard
-                        cartao={item.cartao}
-                        missoes={item.missoes}
-                        nomesNoivos={config.nomes_noivos}
-                        dataCasamento={config.data_casamento}
-                        designStyle={designStyle}
-                      />
-                    </div>
-                  ))}
-                </div>
-              ))}
-              {a4Pages.length > 3 && (
-                <p className="text-center text-xs text-warmgray">
-                  Mostrando as 3 primeiras folhas na prévia. Todas as {a4Pages.length}{' '}
-                  folhas serão enviadas na impressão A4.
-                </p>
-              )}
+                  Redonda 5,5 cm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTagShape('retangular')}
+                  className={`rounded-full px-4 py-1.5 text-xs font-medium ${
+                    tagShape === 'retangular'
+                      ? 'bg-olive text-white'
+                      : 'border border-hairline bg-paper text-warmgray'
+                  }`}
+                >
+                  Retangular 5 × 7 cm
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="micro-label block">Total de Tags (múltiplo de 12)</label>
+              <input
+                type="number"
+                min={12}
+                max={120}
+                step={12}
+                value={tagCopies}
+                onChange={(e) => setTagCopies(Number(e.target.value))}
+                className="mt-1.5 w-28 rounded-xl border border-hairline bg-paper/60 px-3 py-1.5 text-sm font-semibold text-ink"
+              />
             </div>
           </div>
-        )}
 
-        {/* Lista de cartões gerados + Busca e Filtro por Status */}
+          {showTagPreview && (
+            <div className="mt-5 flex justify-center rounded-2xl border border-hairline bg-paper p-6">
+              <PrintableFavorTag
+                nomesNoivos={config.nomes_noivos}
+                shape={tagShape}
+                designStyle={designStyle}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Lista de cartões gerados + Seleção & Exclusão em Massa */}
         <div className="rounded-3xl border border-hairline bg-card p-5 shadow-editorial">
           <div className="flex flex-col gap-4 border-b border-hairline pb-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1042,44 +1349,84 @@ export function AdminCardsTab({
             </div>
 
             {/* Filtros por Status de Envio */}
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  { id: 'todos', label: `Todos (${statusCounts.todos})` },
-                  { id: 'concluido', label: `Concluído (${statusCounts.concluido})` },
-                  {
-                    id: 'em_andamento',
-                    label: `Em andamento (${statusCounts.em_andamento})`,
-                  },
-                  {
-                    id: 'nao_acessou',
-                    label: `Não acessou (${statusCounts.nao_acessou})`,
-                  },
-                ] as const
-              ).map((pill) => {
-                const active = statusFilter === pill.id;
-                return (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: 'todos', label: `Todos (${statusCounts.todos})` },
+                    { id: 'concluido', label: `Concluído (${statusCounts.concluido})` },
+                    {
+                      id: 'em_andamento',
+                      label: `Em andamento (${statusCounts.em_andamento})`,
+                    },
+                    {
+                      id: 'nao_acessou',
+                      label: `Não acessou (${statusCounts.nao_acessou})`,
+                    },
+                  ] as const
+                ).map((pill) => {
+                  const active = statusFilter === pill.id;
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setStatusFilter(pill.id)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                        active
+                          ? 'bg-olive text-white shadow-sm'
+                          : 'border border-hairline bg-paper/60 text-warmgray hover:text-ink'
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Ações de Seleção e Exclusão em Massa */}
+              {cartoes.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    key={pill.id}
                     type="button"
-                    onClick={() => setStatusFilter(pill.id)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
-                      active
-                        ? 'bg-olive text-white shadow-sm'
-                        : 'border border-hairline bg-paper/60 text-warmgray hover:text-ink'
-                    }`}
+                    onClick={handleToggleSelectAllVisible}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-paper px-3 py-1.5 text-xs font-medium text-ink transition hover:border-olive/50"
                   >
-                    {pill.label}
+                    {allVisibleSelected ? (
+                      <CheckSquare className="h-3.5 w-3.5 text-olive" />
+                    ) : (
+                      <Square className="h-3.5 w-3.5 text-warmgray" />
+                    )}
+                    {allVisibleSelected ? 'Desmarcar Todos' : 'Selecionar Todos'}
                   </button>
-                );
-              })}
+
+                  {selectedCardIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setBulkDeleteConfirm('selected')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Excluir Selecionados ({selectedCardIds.size})
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setBulkDeleteConfirm('all')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50/70 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Limpar Todos os Cartões
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
           {filteredCards.length === 0 ? (
             <p className="py-10 text-center text-sm text-warmgray">
               {cartoes.length === 0
-                ? 'Nenhum cartão gerado ainda. Cole sua lista de convidados ou gere cartões avulsos acima!'
+                ? 'Nenhum cartão gerado ainda. Importe da aba Convidados ou gere um lote acima!'
                 : 'Nenhum cartão corresponde à busca ou ao filtro selecionado.'}
             </p>
           ) : (
@@ -1092,85 +1439,101 @@ export function AdminCardsTab({
                   mainCaptured,
                   extrasCount,
                 } = item;
+                const cardIdStr = String(cartao.id);
+                const isSelected = selectedCardIds.has(cardIdStr);
                 const isEditingGuest = editingGuestCardId === cartao.id;
-                const isPngBusy = pngBusyId === String(cartao.id);
+                const isPngBusy = pngBusyId === cardIdStr;
                 const badge = statusBadge(status);
 
                 return (
                   <div
-                    key={String(cartao.id)}
-                    className="flex flex-col justify-between rounded-2xl border border-hairline bg-paper/45 p-4 transition hover:border-olive/35"
+                    key={cardIdStr}
+                    className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
+                      isSelected
+                        ? 'border-olive bg-olive-soft/35'
+                        : 'border-hairline bg-paper/45 hover:border-olive/35'
+                    }`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="micro-label">
-                              AGENTE Nº {cartao.numero_agente}
-                            </span>
-                            <span
-                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
-                            >
-                              {badge.label}
-                            </span>
-                            <span className="text-[11px] font-medium text-warmgray">
-                              {mainCaptured}/{cardMissions.length || 5}
-                              {extrasCount > 0 ? ` · +${extrasCount} extra` : ''}
-                            </span>
-                          </div>
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleCardSelection(cardIdStr)}
+                            aria-label={`Selecionar Agente Nº ${cartao.numero_agente}`}
+                            className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-olive"
+                          />
 
-                          <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <span className="rounded-md border border-hairline bg-white px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-ink">
-                              {cartao.codigo}
-                            </span>
-                            {isEditingGuest ? (
-                              <div className="flex items-center gap-1">
-                                <input
-                                  type="text"
-                                  value={guestNameInput}
-                                  onChange={(e) => setGuestNameInput(e.target.value)}
-                                  placeholder="Nome do convidado"
-                                  className="w-40 rounded-lg border border-olive bg-white px-2 py-1 text-xs text-ink focus:outline-none"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => handleSaveGuestName(cartao.id)}
-                                  className="rounded-lg bg-olive p-1 text-white"
-                                >
-                                  <Check className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingGuestCardId(null)}
-                                  className="rounded-lg border border-hairline bg-white p-1 text-warmgray"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingGuestCardId(cartao.id);
-                                  setGuestNameInput(cartao.nome_convidado || '');
-                                }}
-                                className="inline-flex items-center gap-1 text-xs font-medium text-ink hover:text-olive"
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="micro-label">
+                                AGENTE Nº {cartao.numero_agente}
+                              </span>
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
                               >
-                                {cartao.nome_convidado || (
-                                  <span className="italic text-warmgray">
-                                    Cartão avulso (sem nome)
-                                  </span>
-                                )}
-                                <Pencil className="h-3 w-3 text-warmgray" />
-                              </button>
-                            )}
+                                {badge.label}
+                              </span>
+                              <span className="text-[11px] font-medium text-warmgray">
+                                {mainCaptured}/{cardMissions.length || 5}
+                                {extrasCount > 0 ? ` · +${extrasCount} extra` : ''}
+                              </span>
+                            </div>
+
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                              <span className="rounded-md border border-hairline bg-white px-2 py-0.5 font-mono text-xs font-semibold tracking-wider text-ink">
+                                {cartao.codigo}
+                              </span>
+                              {isEditingGuest ? (
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    value={guestNameInput}
+                                    onChange={(e) => setGuestNameInput(e.target.value)}
+                                    placeholder="Nome do convidado"
+                                    className="w-40 rounded-lg border border-olive bg-white px-2 py-1 text-xs text-ink focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveGuestName(cartao.id)}
+                                    className="rounded-lg bg-olive p-1 text-white"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingGuestCardId(null)}
+                                    className="rounded-lg border border-hairline bg-white p-1 text-warmgray"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingGuestCardId(cartao.id);
+                                    setGuestNameInput(cartao.nome_convidado || '');
+                                  }}
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-ink hover:text-olive"
+                                >
+                                  {cartao.nome_convidado || (
+                                    <span className="italic text-warmgray">
+                                      Cartão avulso (sem nome)
+                                    </span>
+                                  )}
+                                  <Pencil className="h-3 w-3 text-warmgray" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
 
                         <button
                           type="button"
                           title="Excluir cartão"
-                          onClick={() => handleDeleteCard(cartao)}
+                          onClick={() => handleDeleteSingleCard(cartao)}
                           className="rounded-lg p-1.5 text-warmgray transition hover:bg-red-50 hover:text-red-700"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -1230,7 +1593,58 @@ export function AdminCardsTab({
           )}
         </div>
 
-        {/* Modal para trocar missões (3 a 6) de um cartão */}
+        {/* Modal de confirmação de exclusão em massa */}
+        {bulkDeleteConfirm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-4 backdrop-blur-[2px]">
+            <div className="w-full max-w-sm rounded-3xl border border-hairline bg-card p-6 text-center shadow-editorial-lg">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+              <h3 className="font-editorial text-2xl font-medium italic text-ink">
+                {bulkDeleteConfirm === 'all'
+                  ? 'Limpar todos os cartões?'
+                  : `Excluir ${selectedCardIds.size} cartões?`}
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-warmgray">
+                {bulkDeleteConfirm === 'all'
+                  ? `Todos os ${cartoes.length} cartões e suas fotos enviadas vinculadas serão removidos permanentemente.`
+                  : 'Os cartões selecionados e seus envios vinculados serão excluídos permanentemente. Os convidados continuarão cadastrados na aba Convidados.'}
+              </p>
+
+              <div className="mt-5 flex gap-2.5">
+                <button
+                  type="button"
+                  disabled={deletingBulk}
+                  onClick={() => setBulkDeleteConfirm(null)}
+                  className="flex-1 rounded-xl border border-hairline py-2.5 text-xs font-medium text-ink"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingBulk}
+                  onClick={() => {
+                    const ids =
+                      bulkDeleteConfirm === 'all'
+                        ? cartoes.map((c) => c.id)
+                        : Array.from(selectedCardIds);
+                    deleteCardsBatch(ids);
+                  }}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 py-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                >
+                  {deletingBulk ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-4 w-4" />
+                  )}
+                  Confirmar Exclusão
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal para trocar missões (3 a 6) */}
         {editingMissionsCard && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-[2px]">
             <div className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-3xl border border-hairline bg-card p-6 shadow-editorial-lg">
@@ -1239,9 +1653,6 @@ export function AdminCardsTab({
                   <p className="micro-label">
                     AGENTE Nº {editingMissionsCard.cartao.numero_agente} ·{' '}
                     {editingMissionsCard.cartao.codigo}
-                    {editingMissionsCard.cartao.nome_convidado
-                      ? ` · ${editingMissionsCard.cartao.nome_convidado}`
-                      : ''}
                   </p>
                   <h3 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
                     Selecionar missões (3 a 6)
@@ -1317,40 +1728,58 @@ export function AdminCardsTab({
         )}
       </div>
 
-      {/* Container exclusivo para impressão A4 (Cartões 4/folha OU Displays A5 2/folha) */}
+      {/* Container exclusivo para impressão A4 */}
       <div className="print-only-container">
-        {printMode === 'cards'
-          ? a4Pages.map((pageCards, pageIdx) => (
-              <div key={pageIdx} className="print-a4-sheet">
-                {pageCards.map((item) => (
-                  <div key={String(item.cartao.id)} className="print-card-cell">
-                    <PrintableWeddingCard
-                      cartao={item.cartao}
-                      missoes={item.missoes}
-                      nomesNoivos={config.nomes_noivos}
-                      dataCasamento={config.data_casamento}
-                      designStyle={designStyle}
-                      compact
-                    />
-                  </div>
-                ))}
-              </div>
-            ))
-          : displayPages.map((pair, pageIdx) => (
-              <div key={pageIdx} className="print-a5-display-sheet">
-                {pair.map((copyIdx) => (
-                  <div key={copyIdx} className="print-a5-cell">
-                    <PrintableTableDisplay
-                      targetRoute={displayRoute}
-                      nomesNoivos={config.nomes_noivos}
-                      dataCasamento={config.data_casamento}
-                      designStyle={designStyle}
-                      compact
-                    />
-                  </div>
-                ))}
-              </div>
-            ))}
+        {printMode === 'cards' &&
+          a4Pages.map((pageCards, pageIdx) => (
+            <div key={pageIdx} className="print-a4-sheet">
+              {pageCards.map((item) => (
+                <div key={String(item.cartao.id)} className="print-card-cell">
+                  <PrintableWeddingCard
+                    cartao={item.cartao}
+                    missoes={item.missoes}
+                    nomesNoivos={config.nomes_noivos}
+                    dataCasamento={config.data_casamento}
+                    designStyle={designStyle}
+                    compact
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
+
+        {printMode === 'displays' &&
+          displayPages.map((pair, pageIdx) => (
+            <div key={pageIdx} className="print-a5-display-sheet">
+              {pair.map((copyIdx) => (
+                <div key={copyIdx} className="print-a5-cell">
+                  <PrintableTableDisplay
+                    targetRoute={displayRoute}
+                    nomesNoivos={config.nomes_noivos}
+                    dataCasamento={config.data_casamento}
+                    designStyle={designStyle}
+                    compact
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
+
+        {printMode === 'tags' &&
+          tagPages.map((group, pageIdx) => (
+            <div key={pageIdx} className="print-a4-tags-sheet">
+              {group.map((copyIdx) => (
+                <div key={copyIdx} className="print-tag-cell">
+                  <PrintableFavorTag
+                    nomesNoivos={config.nomes_noivos}
+                    shape={tagShape}
+                    designStyle={designStyle}
+                    compact
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
       </div>
     </>
   );

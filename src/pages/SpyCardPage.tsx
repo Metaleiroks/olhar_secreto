@@ -5,11 +5,13 @@ import {
   Award,
   Check,
   ChevronRight,
+  HelpCircle,
   Images,
   Loader2,
   Pencil,
   Plus,
   Video,
+  WifiOff,
 } from 'lucide-react';
 import type {
   Cartao,
@@ -17,9 +19,11 @@ import type {
   ConfiguracaoCasamento,
   Envio,
   Missao,
+  QuizResposta,
 } from '../types/database';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 import { computeLiveRanking } from '../lib/ranking';
+import { flushOfflineQueue, getQueuedCaptures } from '../lib/offlineQueue';
 import { GuestNameModal } from '../components/GuestNameModal';
 import { CaptureModal, type CaptureTarget } from '../components/CaptureModal';
 import { CelebrationScreen } from '../components/CelebrationScreen';
@@ -43,6 +47,13 @@ export function SpyCardPage() {
   const [missoesDoCartao, setMissoesDoCartao] = useState<Missao[]>([]);
   const [allCartoes, setAllCartoes] = useState<Cartao[]>([]);
   const [allEnvios, setAllEnvios] = useState<Envio[]>([]);
+  const [allQuizRespostas, setAllQuizRespostas] = useState<QuizResposta[]>([]);
+
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [syncToast, setSyncToast] = useState('');
 
   const [showNameModal, setShowNameModal] = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -86,8 +97,8 @@ export function SpyCardPage() {
       setNotFound(false);
       localStorage.setItem(LAST_CARD_CODE_KEY, loadedCard.codigo);
 
-      // Carrega ligações do cartão + todas as missões relacionadas + envios e cartões para o ranking
-      const [cmRes, allCardsRes, allEnviosRes] = await Promise.all([
+      // Carrega ligações do cartão + todas as missões relacionadas + envios, cartões e quiz para o ranking
+      const [cmRes, allCardsRes, allEnviosRes, quizRes] = await Promise.all([
         supabase
           .from('cartoes_missoes')
           .select('*')
@@ -98,6 +109,7 @@ export function SpyCardPage() {
           .from('envios')
           .select('*')
           .order('criado_em', { ascending: false }),
+        supabase.from('quiz_respostas').select('*'),
       ]);
 
       const cartaoMissoes = (cmRes.data ?? []) as CartaoMissao[];
@@ -123,6 +135,7 @@ export function SpyCardPage() {
       setMissoesDoCartao(orderedMissions);
       setAllCartoes((allCardsRes.data ?? []) as Cartao[]);
       setAllEnvios((allEnviosRes.data ?? []) as Envio[]);
+      setAllQuizRespostas((quizRes.data ?? []) as QuizResposta[]);
 
       if (loadedCard.nome_convidado?.trim()) {
         localStorage.setItem(
@@ -143,9 +156,46 @@ export function SpyCardPage() {
     }
   }, [normalizedCode]);
 
+  const refreshQueueCount = useCallback(async () => {
+    const items = await getQueuedCaptures(normalizedCode);
+    setQueuedCount(items.length);
+  }, [normalizedCode]);
+
+  const tryFlushQueue = useCallback(async () => {
+    const { sentCount, remainingCount } = await flushOfflineQueue(normalizedCode);
+    setQueuedCount(remainingCount);
+    if (sentCount > 0) {
+      setSyncToast(
+        `${sentCount} ${
+          sentCount === 1 ? 'foto pendente enviada' : 'fotos pendentes enviadas'
+        } automaticamente para o álbum!`
+      );
+      await loadData();
+      window.setTimeout(() => setSyncToast(''), 6000);
+    }
+  }, [normalizedCode, loadData]);
+
   useEffect(() => {
     loadData();
-  }, [loadData]);
+    refreshQueueCount();
+    if (navigator.onLine) {
+      tryFlushQueue();
+    }
+
+    const onOnline = () => {
+      setIsOnline(true);
+      tryFlushQueue();
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [loadData, refreshQueueCount, tryFlushQueue]);
 
   const cardEnvios = useMemo(() => {
     if (!cartao) return [];
@@ -181,8 +231,8 @@ export function SpyCardPage() {
   );
 
   const ranking = useMemo(
-    () => computeLiveRanking(allCartoes, allEnvios),
-    [allCartoes, allEnvios]
+    () => computeLiveRanking(allCartoes, allEnvios, allQuizRespostas),
+    [allCartoes, allEnvios, allQuizRespostas]
   );
 
   async function handleSaveGuestName(nome: string) {
@@ -210,6 +260,11 @@ export function SpyCardPage() {
     await loadData();
     setJustUploaded(isNewCapture);
     setViewMode('celebration');
+  }
+
+  async function handleQueuedOffline() {
+    setCaptureTarget(null);
+    await refreshQueueCount();
   }
 
   if (loading) {
@@ -295,7 +350,28 @@ export function SpyCardPage() {
         permitirVideos={config.permitir_videos}
         onClose={() => setCaptureTarget(null)}
         onUploaded={handleAfterUpload}
+        onQueuedOffline={handleQueuedOffline}
       />
+
+      {/* Banner de fila offline / reconexão */}
+      {(!isOnline || queuedCount > 0) && (
+        <div className="sticky top-0 z-30 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs font-medium text-amber-900 shadow-sm">
+          <span className="inline-flex items-center gap-1.5">
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            {queuedCount > 0
+              ? `Sem sinal — ${queuedCount} ${
+                  queuedCount === 1 ? 'foto na fila' : 'fotos na fila'
+                }, enviaremos assim que a internet voltar`
+              : 'Você está sem internet. Suas fotos serão salvas na fila e enviadas quando o sinal voltar.'}
+          </span>
+        </div>
+      )}
+
+      {syncToast && (
+        <div className="sticky top-0 z-30 border-b border-olive/30 bg-olive-soft px-4 py-2.5 text-center text-xs font-semibold text-olive">
+          {syncToast}
+        </div>
+      )}
 
       {viewMode === 'celebration' ? (
         <CelebrationScreen
@@ -499,6 +575,21 @@ export function SpyCardPage() {
               </span>
               <ChevronRight className="h-4 w-4 text-warmgray" />
             </button>
+
+            <Link
+              to="/quiz"
+              className="flex w-full items-center justify-between rounded-2xl border border-hairline bg-card px-4 py-3.5 text-left shadow-editorial transition hover:border-olive/40"
+            >
+              <span className="flex items-center gap-3">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-olive-soft text-olive">
+                  <HelpCircle className="h-4 w-4" strokeWidth={1.8} />
+                </span>
+                <span className="text-sm font-medium text-ink">
+                  Quiz do Casal (+25 pts por acerto)
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-warmgray" />
+            </Link>
 
             {config.permitir_album_convidados && (
               <Link

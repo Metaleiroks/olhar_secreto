@@ -141,4 +141,28 @@
     page-break-inside: avoid;
     box-sizing: border-box;
   }
+
+  /* Tags de Lembrancinha (12 por folha A4) */
+  .print-a4-tags-sheet {
+    width: 194mm;
+    height: 278mm;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(4, 1fr);
+    page-break-after: always;
+    break-after: page;
+    box-sizing: border-box;
+  }
+
+  .print-tag-cell {
+    border: 0.5pt dashed #c7c0b5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2mm;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-sizing: border-box;
+  }
 }

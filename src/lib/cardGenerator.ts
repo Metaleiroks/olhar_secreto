@@ -661,3 +661,135 @@ export async function downloadTableDisplayPng(
   const slug = options.route.replace(/\//g, '') || 'mesa';
   saveAs(blob, `display-mesa-A5-${slug}.png`);
 }
+
+export async function downloadFavorTagPng(
+  nomesNoivos: string,
+  shape: 'redonda' | 'retangular',
+  style: CardDesignStyle = 'botanico',
+  originUrl = window.location.origin
+): Promise<void> {
+  if (document.fonts?.ready) {
+    await document.fonts.ready;
+  }
+
+  const isRound = shape === 'redonda';
+  // ~300 DPI: Redonda 5.5cm = 650x650px | Retangular 5x7cm = 590x826px
+  const width = isRound ? 680 : 620;
+  const height = isRound ? 680 : 860;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D não disponível.');
+
+  const paletteMap: Record<
+    CardDesignStyle,
+    { bg: string; border: string; accent: string; text: string; muted: string; qrFg: string }
+  > = {
+    botanico: { bg: '#FAF8F3', border: '#D5CFC3', accent: '#5D6B42', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    minimalista: { bg: '#FFFFFF', border: '#DCD7CE', accent: '#5D6B42', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    campestre: { bg: '#FCFBF8', border: '#E0DAD0', accent: '#6F7D52', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    bordo: { bg: '#FDF9F5', border: '#8D3B3B', accent: '#8D3B3B', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    kraft: { bg: '#EFE4CE', border: '#C9B38C', accent: '#A96144', text: '#3A3129', muted: '#756657', qrFg: '#3A3129' },
+  };
+  const theme = paletteMap[style];
+
+  ctx.save();
+  if (isRound) {
+    ctx.beginPath();
+    ctx.arc(width / 2, height / 2, width / 2 - 4, 0, Math.PI * 2);
+    ctx.clip();
+  }
+
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  if (isRound) {
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(width / 2, height / 2, width / 2 - 14, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(width / 2, height / 2, width / 2 - 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 18, width - 36, height - 36);
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(30, 30, width - 60, height - 60);
+    ctx.globalAlpha = 1;
+  }
+
+  // Marcação sutil do furinho no topo
+  ctx.beginPath();
+  ctx.arc(width / 2, isRound ? 56 : 64, 11, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = theme.muted;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Coração + frase
+  drawHeartOutline(ctx, width / 2, isRound ? 94 : 112, 18, theme.accent, theme.accent);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = theme.text;
+  ctx.font = `italic 500 ${isRound ? 30 : 34}px "Cormorant Garamond", Georgia, serif`;
+  const phrase = 'Obrigado por fazer parte do nosso dia';
+  const lines = wrapTextLines(ctx, phrase, width - 130);
+  const baseTextY = isRound ? 148 : 176;
+  lines.slice(0, 2).forEach((line, idx) => {
+    ctx.fillText(line, width / 2, baseTextY + idx * 36);
+  });
+
+  ctx.fillStyle = theme.accent;
+  ctx.font = `600 ${isRound ? 28 : 30}px "Cormorant Garamond", Georgia, serif`;
+  ctx.fillText(`— ${nomesNoivos}`, width / 2, baseTextY + lines.length * 36 + 6);
+
+  // QR Code apontando para /album
+  const albumUrl = `${originUrl}/album`;
+  const qrDataUrl = await QRCode.toDataURL(albumUrl, {
+    width: 360,
+    margin: 2,
+    color: { dark: theme.qrFg, light: '#FFFFFF' },
+    errorCorrectionLevel: 'M',
+  });
+  const qrImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = qrDataUrl;
+  });
+
+  const qrSize = isRound ? 236 : 270;
+  const qrX = width / 2 - qrSize / 2;
+  const qrY = isRound ? 290 : 350;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 2;
+  ctx.fillRect(qrX - 12, qrY - 12, qrSize + 24, qrSize + 24);
+  ctx.strokeRect(qrX - 12, qrY - 12, qrSize + 24, qrSize + 24);
+  ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('ACESSE NOSSAS FOTOS', width / 2, qrY + qrSize + 44);
+
+  ctx.restore();
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Falha ao gerar PNG da Tag.'))),
+      'image/png',
+      1.0
+    );
+  });
+  saveAs(blob, `tag-lembrancinha-${shape}-cricut.png`);
+}

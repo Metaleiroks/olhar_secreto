@@ -4,6 +4,7 @@ import imageCompression from 'browser-image-compression';
 import { Camera, Image as ImageIcon, Video, X, Check, Loader2 } from 'lucide-react';
 import type { Missao, TipoMidia } from '../types/database';
 import { deleteMediaFromBucket, supabase, uploadMediaToBucket } from '../lib/supabase';
+import { enqueueOfflineCapture, isLikelyNetworkError } from '../lib/offlineQueue';
 
 export interface CaptureTarget {
   missao: Missao | null; // null significa foto extra / "Algo que você flagrou"
@@ -19,6 +20,7 @@ interface CaptureModalProps {
   permitirVideos: boolean;
   onClose: () => void;
   onUploaded: (isNewCapture: boolean) => void;
+  onQueuedOffline: () => void;
 }
 
 export function CaptureModal({
@@ -29,6 +31,7 @@ export function CaptureModal({
   permitirVideos,
   onClose,
   onUploaded,
+  onQueuedOffline,
 }: CaptureModalProps) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -88,10 +91,14 @@ export function CaptureModal({
     setError('');
     setIsUploading(true);
 
-    try {
-      let fileToUpload: File | Blob = selectedFile;
-      let extension = selectedFile.name.split('.').pop() || (mediaType === 'video' ? 'mp4' : 'jpg');
+    let fileToUpload: File | Blob = selectedFile;
+    let extension =
+      selectedFile.name.split('.').pop() || (mediaType === 'video' ? 'mp4' : 'jpg');
+    const tituloMissao = target.missao
+      ? target.missao.titulo
+      : 'Algo que você flagrou';
 
+    try {
       if (mediaType === 'imagem') {
         setStatusText('Otimizando foto para envio rápido...');
         const compressed = await imageCompression(selectedFile, {
@@ -105,12 +112,26 @@ export function CaptureModal({
         setStatusText('Preparando vídeo...');
       }
 
+      if (!navigator.onLine) {
+        await enqueueOfflineCapture({
+          cartaoId,
+          codigoCartao,
+          missaoId: target.missao ? target.missao.id : null,
+          tituloMissao,
+          nomeConvidado,
+          existingEnvioId: target.existingEnvioId ?? null,
+          existingUrl: target.existingUrl ?? null,
+          tipoMidia: mediaType,
+          legenda: legenda.trim() || null,
+          fileBlob: fileToUpload,
+          extension,
+        });
+        onQueuedOffline();
+        return;
+      }
+
       setStatusText('Enviando lembrança...');
       const publicUrl = await uploadMediaToBucket(fileToUpload, codigoCartao, extension);
-
-      const tituloMissao = target.missao
-        ? target.missao.titulo
-        : 'Algo que você flagrou';
 
       // Se for substituição de uma missão principal já enviada, atualiza o registro existente
       if (target.existingEnvioId) {
@@ -145,6 +166,27 @@ export function CaptureModal({
         onUploaded(true);
       }
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        try {
+          await enqueueOfflineCapture({
+            cartaoId,
+            codigoCartao,
+            missaoId: target.missao ? target.missao.id : null,
+            tituloMissao,
+            nomeConvidado,
+            existingEnvioId: target.existingEnvioId ?? null,
+            existingUrl: target.existingUrl ?? null,
+            tipoMidia: mediaType,
+            legenda: legenda.trim() || null,
+            fileBlob: fileToUpload,
+            extension,
+          });
+          onQueuedOffline();
+          return;
+        } catch {
+          // cai para mensagem de erro padrão abaixo se IndexedDB falhar
+        }
+      }
       setError(
         err instanceof Error
           ? err.message

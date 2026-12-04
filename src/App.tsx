@@ -28,6 +28,21 @@ const MusicaPage = lazy(() =>
 const RecadosPage = lazy(() =>
   import('./pages/RecadosPage').then((m) => ({ default: m.RecadosPage }))
 );
+const RecepcaoPage = lazy(() =>
+  import('./pages/RecepcaoPage').then((m) => ({ default: m.RecepcaoPage }))
+);
+const MesasPage = lazy(() =>
+  import('./pages/MesasPage').then((m) => ({ default: m.MesasPage }))
+);
+const DjPage = lazy(() =>
+  import('./pages/DjPage').then((m) => ({ default: m.DjPage }))
+);
+const QuizPage = lazy(() =>
+  import('./pages/QuizPage').then((m) => ({ default: m.QuizPage }))
+);
+const ResumoPage = lazy(() =>
+  import('./pages/ResumoPage').then((m) => ({ default: m.ResumoPage }))
+);
 
 function PageLoader() {
   return (
@@ -53,7 +68,12 @@ export function App() {
           <Route path="/gravata" element={<GravataPage />} />
           <Route path="/musica" element={<MusicaPage />} />
           <Route path="/recados" element={<RecadosPage />} />
+          <Route path="/quiz" element={<QuizPage />} />
+          <Route path="/mesas" element={<MesasPage />} />
+          <Route path="/recepcao" element={<RecepcaoPage />} />
+          <Route path="/dj" element={<DjPage />} />
           <Route path="/telao" element={<TelaoPage />} />
+          <Route path="/resumo" element={<ResumoPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -18,6 +18,7 @@ import {
   supabase,
 } from '../lib/supabase';
 import { GuestBottomNav } from '../components/GuestBottomNav';
+import { WifiCard } from '../components/WifiCard';
 
 function parseTimeToMinutes(raw: string): number | null {
   const match = (raw || '').trim().match(/^(\d{1,2})[:hH](\d{2})$/);
@@ -166,6 +167,11 @@ export function GuiaPage() {
             sugerido.
           </p>
         </header>
+
+        {/* Wi-Fi da Festa */}
+        <div className="mt-6">
+          <WifiCard config={config} />
+        </div>
 
         {/* Cronograma / Linha do tempo vertical */}
         <section className="mt-7 rounded-3xl border border-hairline bg-card p-6 shadow-editorial">

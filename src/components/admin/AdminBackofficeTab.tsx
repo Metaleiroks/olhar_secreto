@@ -8,12 +8,14 @@ import {
   MessageCircle,
   Pencil,
   Plus,
+  Save,
   Square,
   Trash2,
   Volume2,
 } from 'lucide-react';
 import type {
   CofreMemoria,
+  ConfiguracaoCasamento,
   Fornecedor,
   StatusPagamentoFornecedor,
   TarefaCasal,
@@ -29,9 +31,11 @@ import { formatDateTimePt } from '../../lib/ranking';
 type BackofficeSection = 'cofre' | 'fornecedores' | 'tarefas';
 
 interface AdminBackofficeTabProps {
+  config: ConfiguracaoCasamento;
   memorias: CofreMemoria[];
   fornecedores: Fornecedor[];
   tarefas: TarefaCasal[];
+  onConfigSaved: (updated: ConfiguracaoCasamento) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -55,13 +59,21 @@ const PAYMENT_STATUSES: StatusPagamentoFornecedor[] = [
 ];
 
 export function AdminBackofficeTab({
+  config,
   memorias,
   fornecedores,
   tarefas,
+  onConfigSaved,
   onRefresh,
 }: AdminBackofficeTabProps) {
   const [section, setSection] = useState<BackofficeSection>('cofre');
   const [busy, setBusy] = useState(false);
+
+  // Orçamento Total
+  const [orcamentoInput, setOrcamentoInput] = useState(
+    Number(config.orcamento_total) || 50000
+  );
+  const [budgetSavedMsg, setBudgetSavedMsg] = useState(false);
 
   // Estado Fornecedores
   const [editingSupplier, setEditingSupplier] = useState<Fornecedor | null>(null);
@@ -83,6 +95,35 @@ export function AdminBackofficeTab({
   const totalPago = fornecedores
     .filter((f) => f.status_pagamento === 'Pago')
     .reduce((sum, f) => sum + (Number(f.valor_contrato) || 0), 0);
+  const faltaPagar = Math.max(0, totalContratos - totalPago);
+  const orcamentoTotal = Number(config.orcamento_total) || 0;
+  const pctComprometido =
+    orcamentoTotal > 0
+      ? Math.min(100, Math.round((totalContratos / orcamentoTotal) * 100))
+      : 0;
+  const pctPago =
+    totalContratos > 0
+      ? Math.min(100, Math.round((totalPago / totalContratos) * 100))
+      : 0;
+
+  async function handleSaveBudget(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const { data, error } = await supabase
+        .from('configuracoes_casamento')
+        .update({ orcamento_total: Number(orcamentoInput) || 0 })
+        .eq('id', config.id || 1)
+        .select()
+        .single();
+      if (error) throw error;
+      onConfigSaved(data as ConfiguracaoCasamento);
+      setBudgetSavedMsg(true);
+      window.setTimeout(() => setBudgetSavedMsg(false), 2500);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const completedTasks = tarefas.filter((t) => t.concluida).length;
   const tasksProgress =
@@ -327,27 +368,90 @@ export function AdminBackofficeTab({
         </div>
       )}
 
-      {/* Sub-seção 2: Agenda de Fornecedores */}
+      {/* Sub-seção 2: Agenda de Fornecedores + Painel Financeiro */}
       {section === 'fornecedores' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-            <div className="rounded-2xl border border-hairline bg-card p-4 shadow-editorial">
-              <p className="micro-label">FORNECEDORES</p>
-              <p className="font-editorial mt-1 text-3xl text-ink">
-                {fornecedores.length}
-              </p>
+          {/* Painel Financeiro / Orçamento */}
+          <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
+            <div className="flex flex-col justify-between gap-4 border-b border-hairline pb-4 sm:flex-row sm:items-end">
+              <div>
+                <p className="micro-label">PAINEL FINANCEIRO &amp; ORÇAMENTO</p>
+                <h3 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
+                  Controle Financeiro do Casamento
+                </h3>
+              </div>
+
+              <form onSubmit={handleSaveBudget} className="flex items-end gap-2">
+                <div>
+                  <label className="micro-label block">Orçamento Total (R$)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="100"
+                    value={orcamentoInput}
+                    onChange={(e) => setOrcamentoInput(Number(e.target.value))}
+                    className="mt-1 w-36 rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-olive px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-olive-hover"
+                >
+                  {budgetSavedMsg ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  {budgetSavedMsg ? 'Salvo' : 'Salvar'}
+                </button>
+              </form>
             </div>
-            <div className="rounded-2xl border border-hairline bg-card p-4 shadow-editorial">
-              <p className="micro-label">TOTAL CONTRATADO</p>
-              <p className="font-editorial mt-1 text-3xl text-ink">
-                {formatCurrencyBRL(totalContratos)}
-              </p>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-2xl border border-hairline bg-paper/55 p-4">
+                <p className="micro-label">ORÇAMENTO TOTAL</p>
+                <p className="font-editorial mt-1 text-2xl text-ink">
+                  {formatCurrencyBRL(orcamentoTotal)}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-hairline bg-paper/55 p-4">
+                <p className="micro-label">TOTAL CONTRATADO</p>
+                <p className="font-editorial mt-1 text-2xl text-ink">
+                  {formatCurrencyBRL(totalContratos)}
+                </p>
+                <p className="text-[11px] text-warmgray">
+                  {pctComprometido}% do orçamento
+                </p>
+              </div>
+              <div className="rounded-2xl border border-olive/35 bg-olive-soft/60 p-4">
+                <p className="micro-label text-olive">JÁ PAGO</p>
+                <p className="font-editorial mt-1 text-2xl text-olive">
+                  {formatCurrencyBRL(totalPago)}
+                </p>
+                <p className="text-[11px] text-olive">
+                  {pctPago}% do contratado
+                </p>
+              </div>
+              <div className="rounded-2xl border border-hairline bg-paper/55 p-4">
+                <p className="micro-label">FALTA PAGAR</p>
+                <p className="font-editorial mt-1 text-2xl text-amber-800">
+                  {formatCurrencyBRL(faltaPagar)}
+                </p>
+              </div>
             </div>
-            <div className="rounded-2xl border border-hairline bg-card p-4 shadow-editorial">
-              <p className="micro-label">CONTRATOS QUITADOS</p>
-              <p className="font-editorial mt-1 text-3xl text-olive">
-                {formatCurrencyBRL(totalPago)}
-              </p>
+
+            <div className="mt-4">
+              <div className="mb-1 flex justify-between text-[11px] text-warmgray">
+                <span>Progresso de quitação dos contratos</span>
+                <span>{pctPago}% pago</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-hairline">
+                <div
+                  style={{ width: `${pctPago}%` }}
+                  className="h-full rounded-full bg-olive transition-all duration-300"
+                />
+              </div>
             </div>
           </div>
 
