@@ -1,0 +1,110 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #f7f5f0;
+    color: #2c2c2a;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: #f7f5f0;
+    background-image: radial-gradient(
+      rgba(93, 107, 66, 0.035) 0.75px,
+      transparent 0.75px
+    );
+    background-size: 24px 24px;
+  }
+}
+
+.font-editorial {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.micro-label {
+  @apply text-[11px] font-medium uppercase tracking-[0.18em] text-warmgray;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f7f5f0;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d8d2c7;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #5d6b42;
+}
+
+/* ============================================================================
+   MODO IMPRESSÃO A4 (4 CARTÕES POR FOLHA COM LINHAS DE CORTE PONTILHADAS)
+   ============================================================================ */
+.print-only-container {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+  }
+
+  .print-a4-sheet {
+    width: 194mm;
+    height: 280mm;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    page-break-after: always;
+    break-after: page;
+    box-sizing: border-box;
+  }
+
+  .print-a4-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-card-cell {
+    border: 0.6pt dashed #c7c0b5;
+    padding: 4mm;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-sizing: border-box;
+    position: relative;
+  }
+}

@@ -1,0 +1,486 @@
+import QRCode from 'qrcode';
+import JSZip from 'jszip';
+import { saveAs } from 'file-saver';
+import type { CardDesignStyle, Cartao, Missao } from '../types/database';
+
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function generateUniqueShortCode(existingCodes: Set<string>, length = 6): string {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    let code = '';
+    for (let i = 0; i < length; i += 1) {
+      code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    }
+    if (!existingCodes.has(code)) {
+      existingCodes.add(code);
+      return code;
+    }
+  }
+  const fallback = `${Date.now().toString(36).toUpperCase().slice(-4)}${Math.floor(10 + Math.random() * 89)}`;
+  existingCodes.add(fallback);
+  return fallback;
+}
+
+/**
+ * Distribui 5 missões únicas por cartão com balanceamento em lote,
+ * garantindo que todas as missões ativas circulem de forma equilibrada.
+ */
+export function distributeBalancedMissions(
+  activeMissions: Missao[],
+  cardCount: number,
+  missionsPerCard = 5
+): Missao[][] {
+  if (activeMissions.length < missionsPerCard) {
+    throw new Error(
+      `São necessárias pelo menos ${missionsPerCard} missões ativas para gerar os cartões.`
+    );
+  }
+
+  const usageCount = new Map<string, number>();
+  for (const m of activeMissions) {
+    usageCount.set(String(m.id), 0);
+  }
+
+  const result: Missao[][] = [];
+
+  for (let c = 0; c < cardCount; c += 1) {
+    // Ordena por menor uso com leve desempate aleatório para gerar combinações únicas
+    const shuffled = [...activeMissions].sort((a, b) => {
+      const diff = (usageCount.get(String(a.id)) ?? 0) - (usageCount.get(String(b.id)) ?? 0);
+      if (diff !== 0) return diff;
+      return Math.random() - 0.5;
+    });
+
+    const selected = shuffled.slice(0, missionsPerCard);
+    // Embaralha a ordem no cartão para variar a posição 01..05
+    const ordered = [...selected].sort(() => Math.random() - 0.5);
+
+    for (const m of ordered) {
+      usageCount.set(String(m.id), (usageCount.get(String(m.id)) ?? 0) + 1);
+    }
+
+    result.push(ordered);
+  }
+
+  return result;
+}
+
+export interface PrintableCardData {
+  cartao: Cartao;
+  missoes: Missao[];
+}
+
+export const CARD_DESIGN_STYLES: {
+  id: CardDesignStyle;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: 'botanico',
+    label: 'Botânico Oliva',
+    description: 'Fundo creme com moldura sutil e raminhos oliva delicados',
+  },
+  {
+    id: 'minimalista',
+    label: 'Clássico Minimalista',
+    description: 'Papelaria branca pura com filete duplo e selo editorial',
+  },
+  {
+    id: 'campestre',
+    label: 'Floral Campestre',
+    description: 'Flores silvestres sutis no topo e na base do cartão',
+  },
+  {
+    id: 'bordo',
+    label: 'Coração Bordô',
+    description: 'Borda escalopada clássica com coração desenhado à mão',
+  },
+  {
+    id: 'kraft',
+    label: 'Kraft Editorial',
+    description: 'Tom bege artesanal com traço botânico terracota',
+  },
+];
+
+function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width <= maxWidth) {
+      current = test;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function drawOliveSprig(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  scale = 1,
+  color = '#5D6B42'
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 2.4;
+
+  // Caule curvo
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(28, -45, 75, -80);
+  ctx.stroke();
+
+  // Folhinhas ao longo do caule
+  const leaves: [number, number, number][] = [
+    [16, -24, -0.8],
+    [22, -26, 0.3],
+    [36, -48, -0.9],
+    [45, -48, 0.25],
+    [58, -68, -0.75],
+    [75, -80, -0.35],
+  ];
+
+  for (const [lx, ly, rot] of leaves) {
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 5.5, 13, 0, 0, Math.PI * 2);
+    ctx.globalAlpha = 0.72;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawHeartOutline(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  strokeColor: string,
+  fillColor?: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  const s = size / 16;
+  ctx.scale(s, s);
+  ctx.beginPath();
+  ctx.moveTo(0, 4);
+  ctx.bezierCurveTo(-1, -1, -8, -1, -8, 4);
+  ctx.bezierCurveTo(-8, 9, -2, 12, 0, 14.5);
+  ctx.bezierCurveTo(2, 12, 8, 9, 8, 4);
+  ctx.bezierCurveTo(8, -1, 1, -1, 0, 4);
+  ctx.closePath();
+
+  if (fillColor) {
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Renderiza um cartão individual em PNG de alta resolução (1200 x 1680 px — ~300 DPI)
+ * pronto para corte e impressão no Cricut Design Space.
+ */
+export async function renderCardToHighResPngBlob(
+  data: PrintableCardData,
+  nomesNoivos: string,
+  dataCasamento: string,
+  style: CardDesignStyle = 'botanico',
+  originUrl = window.location.origin
+): Promise<Blob> {
+  if (document.fonts?.ready) {
+    await document.fonts.ready;
+  }
+
+  const width = 1200;
+  const height = 1680;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D não disponível.');
+
+  const paletteMap: Record<
+    CardDesignStyle,
+    {
+      bg: string;
+      border: string;
+      accent: string;
+      text: string;
+      muted: string;
+      qrFg: string;
+    }
+  > = {
+    botanico: {
+      bg: '#FAF8F3',
+      border: '#D5CFC3',
+      accent: '#5D6B42',
+      text: '#2C2C2A',
+      muted: '#7A766E',
+      qrFg: '#2C2C2A',
+    },
+    minimalista: {
+      bg: '#FFFFFF',
+      border: '#DCD7CE',
+      accent: '#5D6B42',
+      text: '#2C2C2A',
+      muted: '#7A766E',
+      qrFg: '#2C2C2A',
+    },
+    campestre: {
+      bg: '#FCFBF8',
+      border: '#E0DAD0',
+      accent: '#6F7D52',
+      text: '#2C2C2A',
+      muted: '#7A766E',
+      qrFg: '#2C2C2A',
+    },
+    bordo: {
+      bg: '#FDF9F5',
+      border: '#8D3B3B',
+      accent: '#8D3B3B',
+      text: '#2C2C2A',
+      muted: '#7A766E',
+      qrFg: '#2C2C2A',
+    },
+    kraft: {
+      bg: '#EFE4CE',
+      border: '#C9B38C',
+      accent: '#A96144',
+      text: '#3A3129',
+      muted: '#756657',
+      qrFg: '#3A3129',
+    },
+  };
+
+  const theme = paletteMap[style];
+
+  // Fundo do papel
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Textura sutil de papel algodão
+  ctx.fillStyle = 'rgba(44, 44, 42, 0.015)';
+  for (let i = 0; i < 1800; i += 1) {
+    const rx = (i * 97) % width;
+    const ry = (i * 173) % height;
+    ctx.fillRect(rx, ry, 2, 2);
+  }
+
+  // Molduras específicas por tema
+  if (style === 'bordo') {
+    // Borda escalopada clássica
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 4;
+    const pad = 52;
+    const step = 36;
+    ctx.beginPath();
+    for (let x = pad; x <= width - pad; x += step) {
+      ctx.arc(x, pad, step / 2, Math.PI, 0, false);
+    }
+    for (let y = pad; y <= height - pad; y += step) {
+      ctx.arc(width - pad, y, step / 2, -Math.PI / 2, Math.PI / 2, false);
+    }
+    for (let x = width - pad; x >= pad; x -= step) {
+      ctx.arc(x, height - pad, step / 2, 0, Math.PI, false);
+    }
+    for (let y = height - pad; y >= pad; y -= step) {
+      ctx.arc(pad, y, step / 2, Math.PI / 2, -Math.PI / 2, false);
+    }
+    ctx.stroke();
+
+    // Pequeno coração no topo central
+    drawHeartOutline(ctx, width / 2, 108, 36, theme.accent, theme.accent);
+  } else {
+    // Moldura dupla editorial
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(48, 48, width - 96, height - 96);
+
+    ctx.strokeStyle = theme.border;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(64, 64, width - 128, height - 128);
+    ctx.globalAlpha = 1;
+
+    if (style === 'botanico') {
+      drawOliveSprig(ctx, 88, 220, 0.25, 1.35, theme.accent);
+      drawOliveSprig(ctx, width - 88, height - 210, Math.PI + 0.25, 1.35, theme.accent);
+    } else if (style === 'campestre') {
+      drawOliveSprig(ctx, 130, 170, 0.75, 1.15, theme.accent);
+      drawOliveSprig(ctx, width - 130, 170, 2.35, 1.15, theme.accent);
+      drawOliveSprig(ctx, 130, height - 140, -0.75, 1.1, theme.accent);
+      drawOliveSprig(ctx, width - 130, height - 140, -2.35, 1.1, theme.accent);
+    } else if (style === 'kraft') {
+      drawOliveSprig(ctx, width - 110, 250, 2.55, 1.8, theme.accent);
+      drawOliveSprig(ctx, 110, height - 190, -0.5, 1.4, theme.accent);
+    }
+  }
+
+  // Cabeçalho do cartão
+  ctx.textAlign = 'center';
+  ctx.fillStyle = theme.muted;
+  ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+  const agentTag = `A G E N T E   N º   ${data.cartao.numero_agente}`;
+  ctx.fillText(agentTag, width / 2, 185);
+
+  // Título "Missão Secreta"
+  ctx.fillStyle = theme.text;
+  ctx.font = 'italic 500 92px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText('Missão Secreta', width / 2, 285);
+
+  // Nomes dos noivos e data
+  ctx.fillStyle = theme.accent;
+  ctx.font = '500 34px "Cormorant Garamond", Georgia, serif';
+  const coupleLine = dataCasamento ? `${nomesNoivos}  ·  ${dataCasamento}` : nomesNoivos;
+  ctx.fillText(coupleLine, width / 2, 342);
+
+  // Divisor fino
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - 140, 382);
+  ctx.lineTo(width / 2 + 140, 382);
+  ctx.stroke();
+
+  // Subtítulo convidativo
+  ctx.fillStyle = theme.muted;
+  ctx.font = '400 24px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Capture estes momentos especiais sem ninguém perceber:', width / 2, 434);
+
+  // Lista das 5 missões com coraçãozinho na frente
+  const startY = 515;
+  let currentY = startY;
+  const leftMargin = 148;
+  const maxTextWidth = width - leftMargin - 120;
+
+  ctx.textAlign = 'left';
+  for (const missao of data.missoes.slice(0, 5)) {
+    drawHeartOutline(ctx, leftMargin, currentY - 16, 22, theme.accent);
+
+    ctx.fillStyle = theme.text;
+    ctx.font = '500 33px "Cormorant Garamond", Georgia, serif';
+    const lines = wrapTextLines(ctx, missao.titulo, maxTextWidth);
+
+    lines.slice(0, 2).forEach((line, lineIdx) => {
+      ctx.fillText(line, leftMargin + 42, currentY + lineIdx * 40);
+    });
+
+    currentY += lines.length > 1 ? 124 : 96;
+  }
+
+  // Área inferior com QR Code nítido
+  const targetUrl = `${originUrl}/m/${data.cartao.codigo}`;
+  const qrDataUrl = await QRCode.toDataURL(targetUrl, {
+    width: 340,
+    margin: 2,
+    color: {
+      dark: theme.qrFg,
+      light: '#FFFFFF',
+    },
+    errorCorrectionLevel: 'M',
+  });
+
+  const qrImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = qrDataUrl;
+  });
+
+  const qrSize = 270;
+  const qrX = width / 2 - qrSize / 2;
+  const qrY = height - 475;
+
+  // Moldura branca limpa ao redor do QR Code
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 2;
+  ctx.fillRect(qrX - 18, qrY - 18, qrSize + 36, qrSize + 36);
+  ctx.strokeRect(qrX - 18, qrY - 18, qrSize + 36, qrSize + 36);
+  ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+
+  // Instruções abaixo do QR Code
+  ctx.textAlign = 'center';
+  ctx.fillStyle = theme.text;
+  ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('ESCANEIE COM A CÂMERA DO CELULAR', width / 2, qrY + qrSize + 58);
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = '500 21px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(
+    `Sem aplicativo, sem cadastro · Código: ${data.cartao.codigo}`,
+    width / 2,
+    qrY + qrSize + 96
+  );
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) reject(new Error('Falha ao gerar PNG do cartão.'));
+        else resolve(blob);
+      },
+      'image/png',
+      1.0
+    );
+  });
+}
+
+export async function downloadSingleCardPng(
+  data: PrintableCardData,
+  nomesNoivos: string,
+  dataCasamento: string,
+  style: CardDesignStyle
+): Promise<void> {
+  const blob = await renderCardToHighResPngBlob(data, nomesNoivos, dataCasamento, style);
+  const num = String(data.cartao.numero_agente).padStart(2, '0');
+  saveAs(blob, `cartao-agente-${num}-${data.cartao.codigo}.png`);
+}
+
+export async function downloadAllCardsPngZip(
+  cards: PrintableCardData[],
+  nomesNoivos: string,
+  dataCasamento: string,
+  style: CardDesignStyle,
+  onProgress?: (done: number, total: number) => void
+): Promise<void> {
+  if (cards.length === 0) return;
+  const zip = new JSZip();
+  const folder = zip.folder('cartoes-cricut-png') ?? zip;
+
+  for (let i = 0; i < cards.length; i += 1) {
+    const item = cards[i];
+    const blob = await renderCardToHighResPngBlob(item, nomesNoivos, dataCasamento, style);
+    const num = String(item.cartao.numero_agente).padStart(3, '0');
+    folder.file(`agente-${num}-${item.cartao.codigo}.png`, blob);
+    onProgress?.(i + 1, cards.length);
+  }
+
+  const out = await zip.generateAsync({ type: 'blob' });
+  saveAs(out, 'cartoes-missao-casamento-cricut-png.zip');
+}
