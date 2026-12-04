@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Award, Camera, Check, CheckCircle2, Loader2, Save, Users } from 'lucide-react';
 import type {
+  AdminRole,
   Cartao,
   ConfiguracaoCasamento,
   Envio,
@@ -10,6 +11,7 @@ import type {
 import { supabase } from '../../lib/supabase';
 
 interface AdminOverviewTabProps {
+  role: AdminRole;
   config: ConfiguracaoCasamento;
   cartoes: Cartao[];
   missoes: Missao[];
@@ -19,6 +21,7 @@ interface AdminOverviewTabProps {
 }
 
 export function AdminOverviewTab({
+  role,
   config,
   cartoes,
   missoes,
@@ -29,6 +32,9 @@ export function AdminOverviewTab({
   const [nomesNoivos, setNomesNoivos] = useState(config.nomes_noivos);
   const [dataCasamento, setDataCasamento] = useState(config.data_casamento);
   const [pinAdmin, setPinAdmin] = useState(config.pin_admin);
+  const [pinCerimonialista, setPinCerimonialista] = useState(
+    config.pin_cerimonialista || ''
+  );
   const [permitirAlbum, setPermitirAlbum] = useState(config.permitir_album_convidados);
   const [permitirVideos, setPermitirVideos] = useState(config.permitir_videos);
 
@@ -57,20 +63,29 @@ export function AdminOverviewTab({
       setFeedback({ type: 'err', msg: 'Informe os nomes dos noivos.' });
       return;
     }
-    if (cleanPin.length < 4) {
+    if (role === 'noivos' && cleanPin.length < 4) {
       setFeedback({ type: 'err', msg: 'O PIN de acesso deve ter pelo menos 4 caracteres.' });
       return;
     }
 
     setSaving(true);
     try {
-      const payload = {
-        nomes_noivos: cleanNames,
-        data_casamento: dataCasamento.trim(),
-        pin_admin: cleanPin,
-        permitir_album_convidados: permitirAlbum,
-        permitir_videos: permitirVideos,
-      };
+      const payload =
+        role === 'noivos'
+          ? {
+              nomes_noivos: cleanNames,
+              data_casamento: dataCasamento.trim(),
+              pin_admin: cleanPin,
+              pin_cerimonialista: pinCerimonialista.trim() || null,
+              permitir_album_convidados: permitirAlbum,
+              permitir_videos: permitirVideos,
+            }
+          : {
+              nomes_noivos: cleanNames,
+              data_casamento: dataCasamento.trim(),
+              permitir_album_convidados: permitirAlbum,
+              permitir_videos: permitirVideos,
+            };
 
       const { data, error } = await supabase
         .from('configuracoes_casamento')
@@ -182,17 +197,35 @@ export function AdminOverviewTab({
               />
             </div>
 
-            <div>
-              <label className="micro-label block">PIN do Painel (Admin)</label>
-              <input
-                type="text"
-                maxLength={12}
-                value={pinAdmin}
-                onChange={(e) => setPinAdmin(e.target.value)}
-                placeholder="Ex.: 1234"
-                className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm tracking-widest text-ink focus:border-olive focus:bg-white focus:outline-none"
-              />
-            </div>
+            {role === 'noivos' && (
+              <>
+                <div>
+                  <label className="micro-label block">PIN dos Noivos (Admin)</label>
+                  <input
+                    type="text"
+                    maxLength={12}
+                    value={pinAdmin}
+                    onChange={(e) => setPinAdmin(e.target.value)}
+                    placeholder="Ex.: 1234"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm tracking-widest text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="micro-label block">
+                    PIN da Cerimonialista (sem Backoffice)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={12}
+                    value={pinCerimonialista}
+                    onChange={(e) => setPinCerimonialista(e.target.value)}
+                    placeholder="Ex.: 5678"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm tracking-widest text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </>
+            )}
           </div>
 
           <div className="mt-5 space-y-3 border-t border-hairline pt-5">

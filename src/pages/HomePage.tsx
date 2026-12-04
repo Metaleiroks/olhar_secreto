@@ -1,7 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowRight, Camera, Heart, Images, Lock, QrCode, Sparkles } from 'lucide-react';
+import {
+  ArrowRight,
+  Camera,
+  Clock,
+  Gift,
+  Heart,
+  HeartHandshake,
+  Images,
+  Lock,
+  Music,
+  QrCode,
+  Sparkles,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 import type { ConfiguracaoCasamento } from '../types/database';
 
@@ -175,6 +188,48 @@ export function HomePage() {
             <p className="mt-0.5 text-[11px] leading-snug text-warmgray">
               Suba no ranking ao vivo
             </p>
+          </div>
+        </section>
+
+        {/* Atalhos do Hub do Casamento */}
+        <section className="mt-5 rounded-3xl border border-hairline bg-card/90 p-4 shadow-editorial">
+          <p className="micro-label text-center">HUB DOS CONVIDADOS</p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <Link
+              to="/cardapio"
+              className="flex items-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white"
+            >
+              <UtensilsCrossed className="h-4 w-4 shrink-0 text-olive" />
+              Cardápio
+            </Link>
+            <Link
+              to="/guia"
+              className="flex items-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white"
+            >
+              <Clock className="h-4 w-4 shrink-0 text-olive" />
+              Guia &amp; Horários
+            </Link>
+            <Link
+              to="/gravata"
+              className="flex items-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white"
+            >
+              <Gift className="h-4 w-4 shrink-0 text-olive" />
+              Operação Gravata
+            </Link>
+            <Link
+              to="/musica"
+              className="flex items-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white"
+            >
+              <Music className="h-4 w-4 shrink-0 text-olive" />
+              Pedir ao DJ
+            </Link>
+            <Link
+              to="/recados"
+              className="col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-hairline bg-paper/60 px-3 py-2.5 text-xs font-medium text-ink transition hover:border-olive/45 hover:bg-white sm:col-span-2"
+            >
+              <HeartHandshake className="h-4 w-4 shrink-0 text-olive" />
+              Cofre de Memórias (Recados &amp; Áudio)
+            </Link>
           </div>
         </section>
       </motion.main>

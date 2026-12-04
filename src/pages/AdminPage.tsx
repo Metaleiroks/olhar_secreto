@@ -3,7 +3,10 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft,
+  CalendarClock,
+  Gift,
   Images,
+  KeyRound,
   LayoutDashboard,
   ListChecks,
   Loader2,
@@ -12,14 +15,24 @@ import {
   Monitor,
   Printer,
   ShieldAlert,
+  UtensilsCrossed,
 } from 'lucide-react';
 import type {
+  AdminRole,
+  CardapioItem,
   CardDesignStyle,
   Cartao,
   CartaoMissao,
+  CofreMemoria,
   ConfiguracaoCasamento,
+  ContribuicaoGravata,
+  CotaGravata,
+  CronogramaItem,
   Envio,
+  Fornecedor,
   Missao,
+  PedidoMusica,
+  TarefaCasal,
 } from '../types/database';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 import { computeLiveRanking } from '../lib/ranking';
@@ -27,17 +40,30 @@ import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminMissionsTab } from '../components/admin/AdminMissionsTab';
 import { AdminCardsTab } from '../components/admin/AdminCardsTab';
 import { AdminModerationTab } from '../components/admin/AdminModerationTab';
+import { AdminCardapioTab } from '../components/admin/AdminCardapioTab';
+import { AdminGuideTab } from '../components/admin/AdminGuideTab';
+import { AdminFunTab } from '../components/admin/AdminFunTab';
+import { AdminBackofficeTab } from '../components/admin/AdminBackofficeTab';
 
-type AdminTab = 'overview' | 'missions' | 'cards' | 'moderation';
+type AdminTab =
+  | 'overview'
+  | 'missions'
+  | 'cards'
+  | 'cardapio'
+  | 'guide'
+  | 'fun'
+  | 'moderation'
+  | 'backoffice';
 
-const ADMIN_SESSION_KEY = 'missao_casamento_admin_ok';
+const ADMIN_ROLE_KEY = 'missao_casamento_admin_role';
 
 export function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
-  const [isUnlocked, setIsUnlocked] = useState(
-    () => sessionStorage.getItem(ADMIN_SESSION_KEY) === '1'
-  );
+  const [role, setRole] = useState<AdminRole | null>(() => {
+    const saved = sessionStorage.getItem(ADMIN_ROLE_KEY);
+    return saved === 'noivos' || saved === 'cerimonialista' ? saved : null;
+  });
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
@@ -48,24 +74,58 @@ export function AdminPage() {
   const [cartoes, setCartoes] = useState<Cartao[]>([]);
   const [cartaoMissoes, setCartaoMissoes] = useState<CartaoMissao[]>([]);
   const [envios, setEnvios] = useState<Envio[]>([]);
+  const [cardapio, setCardapio] = useState<CardapioItem[]>([]);
+  const [cronograma, setCronograma] = useState<CronogramaItem[]>([]);
+  const [cotas, setCotas] = useState<CotaGravata[]>([]);
+  const [contribuicoes, setContribuicoes] = useState<ContribuicaoGravata[]>([]);
+  const [pedidosMusica, setPedidosMusica] = useState<PedidoMusica[]>([]);
+  const [memorias, setMemorias] = useState<CofreMemoria[]>([]);
+  const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
+  const [tarefas, setTarefas] = useState<TarefaCasal[]>([]);
 
   const loadAllData = useCallback(async () => {
     try {
-      const [cfg, missoesRes, cartoesRes, cmRes, enviosRes] = await Promise.all([
+      const [
+        cfg,
+        missoesRes,
+        cartoesRes,
+        cmRes,
+        enviosRes,
+        cardapioRes,
+        cronogramaRes,
+        cotasRes,
+        contribRes,
+        musicasRes,
+        memoriasRes,
+        fornecedoresRes,
+        tarefasRes,
+      ] = await Promise.all([
         fetchWeddingConfig(),
         supabase.from('missoes').select('*').order('criado_em', { ascending: false }),
+        supabase.from('cartoes').select('*').order('numero_agente', { ascending: true }),
+        supabase.from('cartoes_missoes').select('*').order('ordem', { ascending: true }),
+        supabase.from('envios').select('*').order('criado_em', { ascending: false }),
+        supabase.from('cardapio_itens').select('*').order('criado_em', { ascending: true }),
         supabase
-          .from('cartoes')
+          .from('cronograma')
           .select('*')
-          .order('numero_agente', { ascending: true }),
+          .order('ordem', { ascending: true })
+          .order('horario', { ascending: true }),
+        supabase.from('cotas_gravata').select('*').order('valor', { ascending: true }),
         supabase
-          .from('cartoes_missoes')
-          .select('*')
-          .order('ordem', { ascending: true }),
-        supabase
-          .from('envios')
+          .from('contribuicoes_gravata')
           .select('*')
           .order('criado_em', { ascending: false }),
+        supabase
+          .from('pedidos_musica')
+          .select('*')
+          .order('votos', { ascending: false }),
+        supabase
+          .from('cofre_memorias')
+          .select('*')
+          .order('criado_em', { ascending: false }),
+        supabase.from('fornecedores').select('*').order('nome', { ascending: true }),
+        supabase.from('tarefas_casal').select('*').order('concluida', { ascending: true }),
       ]);
 
       setConfig(cfg);
@@ -73,6 +133,14 @@ export function AdminPage() {
       setCartoes((cartoesRes.data ?? []) as Cartao[]);
       setCartaoMissoes((cmRes.data ?? []) as CartaoMissao[]);
       setEnvios((enviosRes.data ?? []) as Envio[]);
+      setCardapio((cardapioRes.data ?? []) as CardapioItem[]);
+      setCronograma((cronogramaRes.data ?? []) as CronogramaItem[]);
+      setCotas((cotasRes.data ?? []) as CotaGravata[]);
+      setContribuicoes((contribRes.data ?? []) as ContribuicaoGravata[]);
+      setPedidosMusica((musicasRes.data ?? []) as PedidoMusica[]);
+      setMemorias((memoriasRes.data ?? []) as CofreMemoria[]);
+      setFornecedores((fornecedoresRes.data ?? []) as Fornecedor[]);
+      setTarefas((tarefasRes.data ?? []) as TarefaCasal[]);
     } catch (err) {
       console.error('Erro ao carregar painel:', err);
     } finally {
@@ -91,10 +159,19 @@ export function AdminPage() {
 
   function handlePinSubmit(e: FormEvent) {
     e.preventDefault();
-    const expectedPin = (config.pin_admin || '1234').trim();
-    if (pinInput.trim() === expectedPin) {
-      sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
-      setIsUnlocked(true);
+    const entered = pinInput.trim();
+    const couplePin = (config.pin_admin || '1234').trim();
+    const cerimonialPin = (config.pin_cerimonialista || '').trim();
+
+    if (entered === couplePin) {
+      sessionStorage.setItem(ADMIN_ROLE_KEY, 'noivos');
+      setRole('noivos');
+      setPinError('');
+      setPinInput('');
+    } else if (cerimonialPin && entered === cerimonialPin) {
+      sessionStorage.setItem(ADMIN_ROLE_KEY, 'cerimonialista');
+      setRole('cerimonialista');
+      if (activeTab === 'backoffice') setActiveTab('overview');
       setPinError('');
       setPinInput('');
     } else {
@@ -103,8 +180,9 @@ export function AdminPage() {
   }
 
   function handleLogout() {
-    sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    setIsUnlocked(false);
+    sessionStorage.removeItem(ADMIN_ROLE_KEY);
+    setRole(null);
+    setActiveTab('overview');
   }
 
   if (loading) {
@@ -112,13 +190,13 @@ export function AdminPage() {
       <div className="flex min-h-[100dvh] flex-col items-center justify-center px-6 text-center">
         <Loader2 className="h-7 w-7 animate-spin text-olive" />
         <p className="font-editorial mt-3 text-xl italic text-warmgray">
-          Carregando painel dos noivos...
+          Carregando painel administrativo...
         </p>
       </div>
     );
   }
 
-  if (!isUnlocked) {
+  if (!role) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center px-5 py-10">
         <motion.div
@@ -132,10 +210,10 @@ export function AdminPage() {
 
           <p className="micro-label">ACESSO RESTRITO</p>
           <h1 className="font-editorial mt-2 text-3xl font-medium italic text-ink">
-            Painel dos Noivos
+            Painel do Casamento
           </h1>
           <p className="mt-2 text-sm text-warmgray">
-            Digite o PIN administrativo para gerenciar missões, cartões e fotos.
+            Digite o PIN dos Noivos (acesso completo) ou o PIN da Cerimonialista.
           </p>
 
           <form onSubmit={handlePinSubmit} className="mt-6 space-y-3">
@@ -148,7 +226,7 @@ export function AdminPage() {
                 setPinInput(e.target.value);
                 if (pinError) setPinError('');
               }}
-              placeholder="PIN (padrão: 1234)"
+              placeholder="Digite o PIN de acesso"
               className="w-full rounded-2xl border border-hairline bg-paper/70 px-4 py-3.5 text-center text-base font-semibold tracking-[0.28em] text-ink placeholder:text-xs placeholder:font-normal placeholder:tracking-normal placeholder:text-warmgray/75 focus:border-olive focus:bg-white focus:outline-none"
             />
             {pinError && (
@@ -174,12 +252,33 @@ export function AdminPage() {
     );
   }
 
-  const tabs: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
+  const tabs: {
+    id: AdminTab;
+    label: string;
+    icon: typeof LayoutDashboard;
+    onlyNoivos?: boolean;
+  }[] = [
     { id: 'overview', label: 'Visão Geral & Config', icon: LayoutDashboard },
     { id: 'missions', label: 'Banco de Missões', icon: ListChecks },
     { id: 'cards', label: 'Cartões & Impressão', icon: Printer },
+    { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
+    { id: 'guide', label: 'Guia & Horários', icon: CalendarClock },
+    { id: 'fun', label: 'Gravata Pix & DJ', icon: Gift },
     { id: 'moderation', label: 'Moderação do Álbum', icon: ShieldAlert },
+    {
+      id: 'backoffice',
+      label: 'Backoffice',
+      icon: KeyRound,
+      onlyNoivos: true,
+    },
   ];
+
+  const visibleTabs = tabs.filter(
+    (t) => !t.onlyNoivos || role === 'noivos'
+  );
+
+  const safeActiveTab =
+    activeTab === 'backoffice' && role !== 'noivos' ? 'overview' : activeTab;
 
   return (
     <div className="min-h-[100dvh] pb-16">
@@ -188,13 +287,24 @@ export function AdminPage() {
         <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="micro-label">PAINEL ADMINISTRATIVO</p>
+              <div className="flex items-center gap-2">
+                <p className="micro-label">PAINEL ADMINISTRATIVO</p>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                    role === 'noivos'
+                      ? 'bg-olive-soft text-olive'
+                      : 'border border-hairline bg-paper text-warmgray'
+                  }`}
+                >
+                  {role === 'noivos' ? 'Modo Noivos' : 'Modo Cerimonialista'}
+                </span>
+              </div>
               <h1 className="font-editorial text-2xl font-medium italic text-ink sm:text-3xl">
                 {config.nomes_noivos}
               </h1>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Link
                 to="/"
                 className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-paper px-3.5 py-1.5 text-xs font-medium text-ink transition hover:border-olive/40"
@@ -232,9 +342,9 @@ export function AdminPage() {
 
           {/* Navegação por abas */}
           <nav className="mt-4 flex gap-2 overflow-x-auto pb-1">
-            {tabs.map((tab) => {
+            {visibleTabs.map((tab) => {
               const Icon = tab.icon;
-              const active = activeTab === tab.id;
+              const active = safeActiveTab === tab.id;
               return (
                 <button
                   key={tab.id}
@@ -256,8 +366,9 @@ export function AdminPage() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
-        {activeTab === 'overview' && (
+        {safeActiveTab === 'overview' && (
           <AdminOverviewTab
+            role={role}
             config={config}
             cartoes={cartoes}
             missoes={missoes}
@@ -267,11 +378,11 @@ export function AdminPage() {
           />
         )}
 
-        {activeTab === 'missions' && (
+        {safeActiveTab === 'missions' && (
           <AdminMissionsTab missoes={missoes} onRefresh={loadAllData} />
         )}
 
-        {activeTab === 'cards' && (
+        {safeActiveTab === 'cards' && (
           <AdminCardsTab
             config={config}
             cartoes={cartoes}
@@ -284,8 +395,42 @@ export function AdminPage() {
           />
         )}
 
-        {activeTab === 'moderation' && (
+        {safeActiveTab === 'cardapio' && (
+          <AdminCardapioTab items={cardapio} onRefresh={loadAllData} />
+        )}
+
+        {safeActiveTab === 'guide' && (
+          <AdminGuideTab
+            config={config}
+            cronograma={cronograma}
+            onConfigSaved={(updated) => setConfig(updated)}
+            onRefresh={loadAllData}
+          />
+        )}
+
+        {safeActiveTab === 'fun' && (
+          <AdminFunTab
+            role={role}
+            config={config}
+            cotas={cotas}
+            contribuicoes={contribuicoes}
+            pedidosMusica={pedidosMusica}
+            onConfigSaved={(updated) => setConfig(updated)}
+            onRefresh={loadAllData}
+          />
+        )}
+
+        {safeActiveTab === 'moderation' && (
           <AdminModerationTab envios={envios} onRefresh={loadAllData} />
+        )}
+
+        {safeActiveTab === 'backoffice' && role === 'noivos' && (
+          <AdminBackofficeTab
+            memorias={memorias}
+            fornecedores={fornecedores}
+            tarefas={tarefas}
+            onRefresh={loadAllData}
+          />
         )}
       </main>
     </div>

@@ -23,6 +23,10 @@ import { computeLiveRanking } from '../lib/ranking';
 import { GuestNameModal } from '../components/GuestNameModal';
 import { CaptureModal, type CaptureTarget } from '../components/CaptureModal';
 import { CelebrationScreen } from '../components/CelebrationScreen';
+import {
+  GuestBottomNav,
+  LAST_CARD_CODE_KEY,
+} from '../components/GuestBottomNav';
 
 const LOCAL_NAME_PREFIX = 'missao_casamento_agente_';
 
@@ -80,6 +84,7 @@ export function SpyCardPage() {
       const loadedCard = cardRes.data as Cartao;
       setCartao(loadedCard);
       setNotFound(false);
+      localStorage.setItem(LAST_CARD_CODE_KEY, loadedCard.codigo);
 
       // Carrega ligações do cartão + todas as missões relacionadas + envios e cartões para o ranking
       const [cmRes, allCardsRes, allEnviosRes] = await Promise.all([
@@ -314,7 +319,7 @@ export function SpyCardPage() {
         <motion.main
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mx-auto max-w-md px-5 pb-12 pt-7"
+          className="mx-auto max-w-md px-5 pb-24 pt-7"
         >
           {/* Cabeçalho */}
           <header className="text-center">
@@ -507,6 +512,7 @@ export function SpyCardPage() {
           </footer>
         </motion.main>
       )}
+      <GuestBottomNav />
     </div>
   );
 }

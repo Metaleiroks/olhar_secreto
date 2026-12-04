@@ -30,12 +30,18 @@ import {
   distributeBalancedMissions,
   downloadAllCardsPngZip,
   downloadSingleCardPng,
+  downloadTableDisplayPng,
   generateUniqueShortCode,
   type PrintableCardData,
 } from '../../lib/cardGenerator';
 import { MISSOES_PRONTAS_CASAMENTO } from '../../data/presetMissions';
 import { supabase } from '../../lib/supabase';
 import { PrintableWeddingCard } from '../PrintableWeddingCard';
+import {
+  PrintableTableDisplay,
+  TABLE_DISPLAY_OPTIONS,
+  type TableDisplayTarget,
+} from '../PrintableTableDisplay';
 
 type GeneratorMode = 'lista' | 'avulsos';
 type CardProgressStatus = 'concluido' | 'em_andamento' | 'nao_acessou';
@@ -81,6 +87,12 @@ export function AdminCardsTab({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
   const [printScope, setPrintScope] = useState<'todos' | 'filtrados'>('todos');
   const [showPrintPreview, setShowPrintPreview] = useState(false);
+
+  const [printMode, setPrintMode] = useState<'cards' | 'displays'>('cards');
+  const [displayRoute, setDisplayRoute] = useState<TableDisplayTarget>('/cardapio');
+  const [displayCopies, setDisplayCopies] = useState(2);
+  const [showDisplayPreview, setShowDisplayPreview] = useState(false);
+  const [displayPngBusy, setDisplayPngBusy] = useState(false);
 
   const [editingGuestCardId, setEditingGuestCardId] = useState<
     number | string | null
@@ -509,6 +521,43 @@ export function AdminCardsTab({
     }
   }
 
+  async function handleDownloadDisplayPng() {
+    const opt =
+      TABLE_DISPLAY_OPTIONS.find((o) => o.route === displayRoute) ??
+      TABLE_DISPLAY_OPTIONS[0];
+    setDisplayPngBusy(true);
+    try {
+      await downloadTableDisplayPng(
+        opt,
+        config.nomes_noivos,
+        config.data_casamento,
+        designStyle
+      );
+    } finally {
+      setDisplayPngBusy(false);
+    }
+  }
+
+  function handlePrintCards() {
+    setPrintMode('cards');
+    window.setTimeout(() => window.print(), 80);
+  }
+
+  function handlePrintDisplays() {
+    setPrintMode('displays');
+    window.setTimeout(() => window.print(), 80);
+  }
+
+  const displayPages = useMemo(() => {
+    const count = Math.min(40, Math.max(2, Number(displayCopies) || 2));
+    const list = Array.from({ length: count }, (_, idx) => idx);
+    const pages: number[][] = [];
+    for (let i = 0; i < list.length; i += 2) {
+      pages.push(list.slice(i, i + 2));
+    }
+    return pages;
+  }, [displayCopies]);
+
   const statusBadge = (status: CardProgressStatus) => {
     if (status === 'concluido') {
       return {
@@ -808,13 +857,121 @@ export function AdminCardsTab({
             <button
               type="button"
               disabled={cardsForPrintAndExport.length === 0}
-              onClick={() => window.print()}
+              onClick={handlePrintCards}
               className="inline-flex items-center gap-1.5 rounded-xl bg-olive px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-white transition hover:bg-olive-hover disabled:opacity-50"
             >
               <Printer className="h-4 w-4" />
               Imprimir Folhas A4
             </button>
           </div>
+        </div>
+
+        {/* Seção Displays de Mesa A5 (2 por folha A4) */}
+        <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <div>
+              <p className="micro-label">DISPLAYS DE MESA (FORMATO A5 — 2 POR FOLHA A4)</p>
+              <h3 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
+                Placas de Mesa com QR Code
+              </h3>
+              <p className="mt-1 text-xs text-warmgray">
+                Imprima placas A5 (2 por folha A4 paisagem com linha de corte) no
+                mesmo estilo visual dos cartões para colocar nas mesas.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDisplayPreview((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-paper/70 px-3.5 py-2.5 text-xs font-semibold text-ink transition hover:border-olive/50"
+              >
+                <Eye className="h-4 w-4 text-olive" />
+                {showDisplayPreview ? 'Ocultar Prévia A5' : 'Prévia Display A5'}
+              </button>
+
+              <button
+                type="button"
+                disabled={displayPngBusy}
+                onClick={handleDownloadDisplayPng}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-paper/70 px-3.5 py-2.5 text-xs font-semibold text-ink transition hover:border-olive/50 disabled:opacity-50"
+              >
+                {displayPngBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-olive" />
+                ) : (
+                  <Download className="h-4 w-4 text-olive" />
+                )}
+                PNG A5 Alta Res.
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrintDisplays}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-white transition hover:bg-olive"
+              >
+                <Printer className="h-4 w-4" />
+                Imprimir Displays A5
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-4 border-t border-hairline pt-4 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <label className="micro-label block">Destino do QR Code no Display</label>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {TABLE_DISPLAY_OPTIONS.map((opt) => {
+                  const active = displayRoute === opt.route;
+                  return (
+                    <button
+                      key={opt.route}
+                      type="button"
+                      onClick={() => setDisplayRoute(opt.route)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                        active
+                          ? 'bg-olive text-white shadow-sm'
+                          : 'border border-hairline bg-paper/70 text-warmgray hover:text-ink'
+                      }`}
+                    >
+                      {opt.title} ({opt.route})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="micro-label block">Quantidade de displays</label>
+              <input
+                type="number"
+                min={2}
+                max={40}
+                step={2}
+                value={displayCopies}
+                onChange={(e) => setDisplayCopies(Number(e.target.value))}
+                className="mt-1.5 w-28 rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold text-ink focus:border-olive focus:bg-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {showDisplayPreview && (
+            <div className="mt-5 rounded-2xl border border-hairline bg-paper p-5">
+              <p className="micro-label mb-3">
+                PRÉVIA DE IMPRESSÃO (2 DISPLAYS A5 POR FOLHA A4)
+              </p>
+              <div className="mx-auto grid max-w-[780px] grid-cols-1 gap-0 rounded-lg border border-hairline bg-white p-4 shadow-editorial sm:grid-cols-2">
+                {[0, 1].map((idx) => (
+                  <div key={idx} className="border border-dashed border-[#C7C0B5] p-3">
+                    <PrintableTableDisplay
+                      targetRoute={displayRoute}
+                      nomesNoivos={config.nomes_noivos}
+                      dataCasamento={config.data_casamento}
+                      designStyle={designStyle}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Prévia visual em tela da folha A4 (opcional) */}
@@ -826,7 +983,7 @@ export function AdminCardsTab({
               </p>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={handlePrintCards}
                 className="text-xs font-semibold text-olive underline"
               >
                 Imprimir agora
@@ -1160,24 +1317,40 @@ export function AdminCardsTab({
         )}
       </div>
 
-      {/* Container exclusivo para impressão A4 (4 cartões por folha com linhas pontilhadas) */}
+      {/* Container exclusivo para impressão A4 (Cartões 4/folha OU Displays A5 2/folha) */}
       <div className="print-only-container">
-        {a4Pages.map((pageCards, pageIdx) => (
-          <div key={pageIdx} className="print-a4-sheet">
-            {pageCards.map((item) => (
-              <div key={String(item.cartao.id)} className="print-card-cell">
-                <PrintableWeddingCard
-                  cartao={item.cartao}
-                  missoes={item.missoes}
-                  nomesNoivos={config.nomes_noivos}
-                  dataCasamento={config.data_casamento}
-                  designStyle={designStyle}
-                  compact
-                />
+        {printMode === 'cards'
+          ? a4Pages.map((pageCards, pageIdx) => (
+              <div key={pageIdx} className="print-a4-sheet">
+                {pageCards.map((item) => (
+                  <div key={String(item.cartao.id)} className="print-card-cell">
+                    <PrintableWeddingCard
+                      cartao={item.cartao}
+                      missoes={item.missoes}
+                      nomesNoivos={config.nomes_noivos}
+                      dataCasamento={config.data_casamento}
+                      designStyle={designStyle}
+                      compact
+                    />
+                  </div>
+                ))}
+              </div>
+            ))
+          : displayPages.map((pair, pageIdx) => (
+              <div key={pageIdx} className="print-a5-display-sheet">
+                {pair.map((copyIdx) => (
+                  <div key={copyIdx} className="print-a5-cell">
+                    <PrintableTableDisplay
+                      targetRoute={displayRoute}
+                      nomesNoivos={config.nomes_noivos}
+                      dataCasamento={config.data_casamento}
+                      designStyle={designStyle}
+                      compact
+                    />
+                  </div>
+                ))}
               </div>
             ))}
-          </div>
-        ))}
       </div>
     </>
   );

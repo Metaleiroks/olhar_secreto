@@ -107,4 +107,38 @@
     box-sizing: border-box;
     position: relative;
   }
+
+  /* Displays de Mesa formato A5 (2 por folha A4) */
+  @page a5display {
+    size: A4 landscape;
+    margin: 7mm;
+  }
+
+  .print-a5-display-sheet {
+    page: a5display;
+    width: 280mm;
+    height: 194mm;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    page-break-after: always;
+    break-after: page;
+    box-sizing: border-box;
+  }
+
+  .print-a5-display-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-a5-cell {
+    border: 0.6pt dashed #c7c0b5;
+    padding: 5mm;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-sizing: border-box;
+  }
 }

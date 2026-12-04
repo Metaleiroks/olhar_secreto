@@ -6,6 +6,7 @@ import type { ConfiguracaoCasamento, Envio } from '../types/database';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 import { downloadEnviosAsZip } from '../lib/zipDownload';
 import { StoriesViewer } from '../components/StoriesViewer';
+import { GuestBottomNav } from '../components/GuestBottomNav';
 
 type AlbumFilterTab = 'tudo' | 'por_missao' | 'recentes';
 
@@ -131,7 +132,7 @@ export function AlbumPage() {
   }
 
   return (
-    <div className="min-h-[100dvh] pb-16">
+    <div className="min-h-[100dvh] pb-28">
       <StoriesViewer
         items={filteredEnvios}
         initialIndex={storyIndex}
@@ -310,6 +311,7 @@ export function AlbumPage() {
           </section>
         )}
       </div>
+      <GuestBottomNav />
     </div>
   );
 }

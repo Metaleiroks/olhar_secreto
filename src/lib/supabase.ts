@@ -21,8 +21,18 @@ export const DEFAULT_CONFIG: ConfiguracaoCasamento = {
   nomes_noivos: 'Vitória & Luis',
   data_casamento: '2026',
   pin_admin: '1234',
+  pin_cerimonialista: '5678',
   permitir_album_convidados: true,
   permitir_videos: false,
+  chave_pix: '',
+  nome_titular_pix: 'Vitória & Luis',
+  meta_gravata: 5000,
+  endereco_evento: '',
+  link_maps: '',
+  link_waze: '',
+  dress_code: 'Esporte Fino',
+  paleta_cores: ['#5D6B42', '#D4C5B0', '#8C7A6B', '#2C2C2A'],
+  contatos_uteis: [],
 };
 
 export async function fetchWeddingConfig(): Promise<ConfiguracaoCasamento> {
@@ -37,7 +47,10 @@ export async function fetchWeddingConfig(): Promise<ConfiguracaoCasamento> {
     return DEFAULT_CONFIG;
   }
 
-  return data as ConfiguracaoCasamento;
+  return {
+    ...DEFAULT_CONFIG,
+    ...(data as Partial<ConfiguracaoCasamento>),
+  } as ConfiguracaoCasamento;
 }
 
 export async function uploadMediaToBucket(
@@ -50,12 +63,23 @@ export async function uploadMediaToBucket(
   const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const filePath = `${safeCode}/${uniqueSuffix}.${cleanExt}`;
 
+  const fallbackContentType =
+    cleanExt === 'mp4'
+      ? 'video/mp4'
+      : cleanExt === 'webm'
+        ? 'audio/webm'
+        : cleanExt === 'ogg'
+          ? 'audio/ogg'
+          : cleanExt === 'm4a' || cleanExt === 'mp3'
+            ? 'audio/mp4'
+            : 'image/jpeg';
+
   const { error: uploadError } = await supabase.storage
     .from(BUCKET_MIDIAS)
     .upload(filePath, file, {
       cacheControl: '3600',
       upsert: false,
-      contentType: file.type || (cleanExt === 'mp4' ? 'video/mp4' : 'image/jpeg'),
+      contentType: file.type || fallbackContentType,
     });
 
   if (uploadError) {
@@ -92,4 +116,19 @@ export async function deleteMediaFromBucket(publicUrl: string): Promise<void> {
   if (error) {
     console.warn('Não foi possível remover o arquivo do Storage:', error.message);
   }
+}
+
+export function formatCurrencyBRL(value: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(Number(value) || 0);
+}
+
+export function buildWhatsappUrl(phone: string, text?: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  const normalized = digits.startsWith('55') || digits.length > 11 ? digits : `55${digits}`;
+  const query = text ? `?text=${encodeURIComponent(text)}` : '';
+  return `https://wa.me/${normalized}${query}`;
 }

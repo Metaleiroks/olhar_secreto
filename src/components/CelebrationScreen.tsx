@@ -91,7 +91,7 @@ export function CelebrationScreen({
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      className="mx-auto max-w-md px-5 pb-12 pt-7"
+      className="mx-auto max-w-md px-5 pb-24 pt-7"
     >
       {/* Topo com círculo verde oliva + check */}
       <div className="text-center">

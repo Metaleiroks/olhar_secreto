@@ -13,6 +13,21 @@ const AdminPage = lazy(() =>
 const TelaoPage = lazy(() =>
   import('./pages/TelaoPage').then((m) => ({ default: m.TelaoPage }))
 );
+const CardapioPage = lazy(() =>
+  import('./pages/CardapioPage').then((m) => ({ default: m.CardapioPage }))
+);
+const GuiaPage = lazy(() =>
+  import('./pages/GuiaPage').then((m) => ({ default: m.GuiaPage }))
+);
+const GravataPage = lazy(() =>
+  import('./pages/GravataPage').then((m) => ({ default: m.GravataPage }))
+);
+const MusicaPage = lazy(() =>
+  import('./pages/MusicaPage').then((m) => ({ default: m.MusicaPage }))
+);
+const RecadosPage = lazy(() =>
+  import('./pages/RecadosPage').then((m) => ({ default: m.RecadosPage }))
+);
 
 function PageLoader() {
   return (
@@ -33,6 +48,11 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/m/:codigo" element={<SpyCardPage />} />
           <Route path="/album" element={<AlbumPage />} />
+          <Route path="/cardapio" element={<CardapioPage />} />
+          <Route path="/guia" element={<GuiaPage />} />
+          <Route path="/gravata" element={<GravataPage />} />
+          <Route path="/musica" element={<MusicaPage />} />
+          <Route path="/recados" element={<RecadosPage />} />
           <Route path="/telao" element={<TelaoPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

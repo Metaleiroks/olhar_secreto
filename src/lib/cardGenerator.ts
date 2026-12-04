@@ -516,3 +516,148 @@ export async function downloadAllCardsPngZip(
   const out = await zip.generateAsync({ type: 'blob' });
   saveAs(out, 'cartoes-missao-casamento-cricut-png.zip');
 }
+
+export async function downloadTableDisplayPng(
+  options: {
+    route: string;
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    cta: string;
+  },
+  nomesNoivos: string,
+  dataCasamento: string,
+  style: CardDesignStyle = 'botanico',
+  originUrl = window.location.origin
+): Promise<void> {
+  if (document.fonts?.ready) {
+    await document.fonts.ready;
+  }
+
+  // A5 300 DPI aproximado (1748 x 2480 px)
+  const width = 1480;
+  const height = 2100;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D não disponível.');
+
+  const paletteMap: Record<
+    CardDesignStyle,
+    { bg: string; border: string; accent: string; text: string; muted: string; qrFg: string }
+  > = {
+    botanico: { bg: '#FAF8F3', border: '#D5CFC3', accent: '#5D6B42', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    minimalista: { bg: '#FFFFFF', border: '#DCD7CE', accent: '#5D6B42', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    campestre: { bg: '#FCFBF8', border: '#E0DAD0', accent: '#6F7D52', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    bordo: { bg: '#FDF9F5', border: '#8D3B3B', accent: '#8D3B3B', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    kraft: { bg: '#EFE4CE', border: '#C9B38C', accent: '#A96144', text: '#3A3129', muted: '#756657', qrFg: '#3A3129' },
+  };
+  const theme = paletteMap[style];
+
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  if (style === 'bordo') {
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 4;
+    const pad = 64;
+    const step = 42;
+    ctx.beginPath();
+    for (let x = pad; x <= width - pad; x += step) ctx.arc(x, pad, step / 2, Math.PI, 0, false);
+    for (let y = pad; y <= height - pad; y += step) ctx.arc(width - pad, y, step / 2, -Math.PI / 2, Math.PI / 2, false);
+    for (let x = width - pad; x >= pad; x -= step) ctx.arc(x, height - pad, step / 2, 0, Math.PI, false);
+    for (let y = height - pad; y >= pad; y -= step) ctx.arc(pad, y, step / 2, Math.PI / 2, -Math.PI / 2, false);
+    ctx.stroke();
+    drawHeartOutline(ctx, width / 2, 132, 42, theme.accent, theme.accent);
+  } else {
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(58, 58, width - 116, height - 116);
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(78, 78, width - 156, height - 156);
+    ctx.globalAlpha = 1;
+
+    if (style === 'botanico') {
+      drawOliveSprig(ctx, 110, 260, 0.25, 1.75, theme.accent);
+      drawOliveSprig(ctx, width - 110, height - 250, Math.PI + 0.25, 1.75, theme.accent);
+    } else if (style === 'campestre') {
+      drawOliveSprig(ctx, 150, 210, 0.75, 1.45, theme.accent);
+      drawOliveSprig(ctx, width - 150, 210, 2.35, 1.45, theme.accent);
+    } else if (style === 'kraft') {
+      drawOliveSprig(ctx, width - 135, 290, 2.55, 2.1, theme.accent);
+      drawOliveSprig(ctx, 135, height - 220, -0.5, 1.65, theme.accent);
+    }
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = theme.muted;
+  ctx.font = '600 26px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(options.eyebrow, width / 2, 240);
+
+  ctx.fillStyle = theme.text;
+  ctx.font = 'italic 500 116px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText(options.title, width / 2, 370);
+
+  ctx.fillStyle = theme.accent;
+  ctx.font = '500 44px "Cormorant Garamond", Georgia, serif';
+  const coupleLine = dataCasamento ? `${nomesNoivos}  ·  ${dataCasamento}` : nomesNoivos;
+  ctx.fillText(coupleLine, width / 2, 442);
+
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(width / 2 - 170, 495);
+  ctx.lineTo(width / 2 + 170, 495);
+  ctx.stroke();
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = '400 30px "Plus Jakarta Sans", sans-serif';
+  const subLines = wrapTextLines(ctx, options.subtitle, width - 280);
+  subLines.slice(0, 3).forEach((line, i) => {
+    ctx.fillText(line, width / 2, 570 + i * 44);
+  });
+
+  const targetUrl = `${originUrl}${options.route}`;
+  const qrDataUrl = await QRCode.toDataURL(targetUrl, {
+    width: 600,
+    margin: 2,
+    color: { dark: theme.qrFg, light: '#FFFFFF' },
+    errorCorrectionLevel: 'M',
+  });
+  const qrImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = qrDataUrl;
+  });
+
+  const qrSize = 540;
+  const qrX = width / 2 - qrSize / 2;
+  const qrY = 830;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 2.5;
+  ctx.fillRect(qrX - 28, qrY - 28, qrSize + 56, qrSize + 56);
+  ctx.strokeRect(qrX - 28, qrY - 28, qrSize + 56, qrSize + 56);
+  ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+
+  ctx.fillStyle = theme.text;
+  ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(options.cta, width / 2, qrY + qrSize + 95);
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = '400 24px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Sem aplicativo · Direto no navegador', width / 2, qrY + qrSize + 140);
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('Falha ao gerar PNG do Display A5.'))),
+      'image/png',
+      1.0
+    );
+  });
+  const slug = options.route.replace(/\//g, '') || 'mesa';
+  saveAs(blob, `display-mesa-A5-${slug}.png`);
+}
