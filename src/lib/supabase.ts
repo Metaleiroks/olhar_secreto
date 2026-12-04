@@ -39,10 +39,18 @@ export const DEFAULT_CONFIG: ConfiguracaoCasamento = {
   link_maps: '',
   link_waze: '',
   dress_code: 'Esporte Fino',
-  paleta_cores: ['#5D6B42', '#D4C5B0', '#8C7A6B', '#2C2C2A'],
+  paleta_cores: ['#B86B77', '#F7E8EB', '#D4B2B8', '#2D2628'],
   contatos_uteis: [],
   wifi_nome: '',
   wifi_senha: '',
+  nome_assessoria: 'Assessoria & Cerimonial',
+  logo_url: '',
+  contratante_nome: '',
+  contratante_cpf: '',
+  contratante_endereco: '',
+  valor_assessoria: 0,
+  forma_pagamento: '',
+  clausulas_extras: '',
 };
 
 export async function fetchWeddingConfig(): Promise<ConfiguracaoCasamento> {

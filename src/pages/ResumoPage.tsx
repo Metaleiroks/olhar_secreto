@@ -167,7 +167,7 @@ export function ResumoPage() {
   }
 
   return (
-    <div className="flex min-h-[100dvh] flex-col items-center justify-between bg-[#1D2117] px-4 py-5 text-white">
+    <div className="flex min-h-[100dvh] flex-col items-center justify-between bg-[#2B1F23] px-4 py-5 text-white">
       {/* Barra superior estilo Stories / Wrapped */}
       <div className="w-full max-w-md space-y-3">
         <div className="flex gap-1.5">
@@ -181,7 +181,7 @@ export function ResumoPage() {
             >
               <div
                 className={`h-full transition-all duration-300 ${
-                  idx <= slideIdx ? 'w-full bg-[#D8E2C6]' : 'w-0'
+                  idx <= slideIdx ? 'w-full bg-[#F7E8EB]' : 'w-0'
                 }`}
               />
             </button>
@@ -200,7 +200,7 @@ export function ResumoPage() {
           <button
             type="button"
             onClick={handleShare}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#5D6B42] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#6E7E4F]"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#B86B77] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#9E5561]"
           >
             {copiedShare ? (
               <>

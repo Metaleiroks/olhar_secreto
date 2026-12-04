@@ -31,7 +31,7 @@ export function CelebrationScreen({
   useEffect(() => {
     if (!justUploaded) return;
 
-    const colors = ['#5D6B42', '#8FA06D', '#D4AF37', '#C97B63', '#EAE6DF'];
+    const colors = ['#B86B77', '#D99BA5', '#F7E8EB', '#D4AF37', '#2D2628'];
     confetti({
       particleCount: 70,
       spread: 75,

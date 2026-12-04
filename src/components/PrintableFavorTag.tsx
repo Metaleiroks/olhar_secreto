@@ -30,22 +30,22 @@ export function PrintableFavorTag({
     }
   > = {
     botanico: {
-      containerBg: 'bg-[#FAF8F3]',
-      borderClass: 'border-[#D5CFC3]',
+      containerBg: 'bg-[#FDF9FA]',
+      borderClass: 'border-[#E5CED5]',
       accentText: 'text-olive',
-      qrColor: '#2C2C2A',
+      qrColor: '#2D2628',
     },
     minimalista: {
       containerBg: 'bg-white',
-      borderClass: 'border-[#DCD7CE]',
+      borderClass: 'border-[#F0E4E8]',
       accentText: 'text-olive',
-      qrColor: '#2C2C2A',
+      qrColor: '#2D2628',
     },
     campestre: {
-      containerBg: 'bg-[#FCFBF8]',
-      borderClass: 'border-[#E0DAD0]',
-      accentText: 'text-[#6F7D52]',
-      qrColor: '#2C2C2A',
+      containerBg: 'bg-[#FFFDFD]',
+      borderClass: 'border-[#ECD7DE]',
+      accentText: 'text-[#9E5561]',
+      qrColor: '#2D2628',
     },
     bordo: {
       containerBg: 'bg-[#FDF9F5]',

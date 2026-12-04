@@ -1,14 +1,14 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   Award,
+  BarChart3,
   Camera,
   Check,
   CheckCircle2,
-  Copy,
-  ExternalLink,
+  FileSpreadsheet,
   Loader2,
+  Printer,
   Save,
-  ShieldCheck,
   UserCheck,
   Users,
   Wifi,
@@ -18,13 +18,17 @@ import type {
   Cartao,
   ConfiguracaoCasamento,
   Convidado,
+  CronogramaItem,
   Envio,
+  Fornecedor,
+  Mesa,
   Missao,
-  PermissionModuleKey,
-  PermissoesEquipe,
+  PagamentoParcela,
   RankingAgente,
 } from '../../types/database';
-import { supabase } from '../../lib/supabase';
+import { formatCurrencyBRL, supabase } from '../../lib/supabase';
+
+type ReportKind = 'convidados' | 'cronograma' | 'financeiro';
 
 interface AdminOverviewTabProps {
   role: AdminRole;
@@ -33,23 +37,13 @@ interface AdminOverviewTabProps {
   missoes: Missao[];
   envios: Envio[];
   convidados: Convidado[];
+  mesas: Mesa[];
+  cronograma: CronogramaItem[];
+  fornecedores: Fornecedor[];
+  pagamentos: PagamentoParcela[];
   ranking: RankingAgente[];
   onConfigSaved: (updated: ConfiguracaoCasamento) => void;
 }
-
-const PERMISSION_MODULES: { key: PermissionModuleKey; label: string }[] = [
-  { key: 'visao_geral', label: 'Visão Geral' },
-  { key: 'convidados', label: 'Convidados & Mesas' },
-  { key: 'missoes', label: 'Banco de Missões' },
-  { key: 'cartoes', label: 'Cartões & Impressão' },
-  { key: 'cardapio', label: 'Cardápio' },
-  { key: 'guia', label: 'Guia & Horários' },
-  { key: 'fun', label: 'Gravata Pix & DJ' },
-  { key: 'quiz', label: 'Quiz do Casal' },
-  { key: 'moderacao', label: 'Moderação do Álbum' },
-  { key: 'recepcao', label: 'Painel Recepção' },
-  { key: 'dj', label: 'Painel DJ' },
-];
 
 export function AdminOverviewTab({
   role,
@@ -58,36 +52,22 @@ export function AdminOverviewTab({
   missoes,
   envios,
   convidados,
+  mesas,
+  cronograma,
+  fornecedores,
+  pagamentos,
   ranking,
   onConfigSaved,
 }: AdminOverviewTabProps) {
   const [nomesNoivos, setNomesNoivos] = useState(config.nomes_noivos);
   const [dataCasamento, setDataCasamento] = useState(config.data_casamento);
-  const [pinAdmin, setPinAdmin] = useState(config.pin_admin);
-  const [pinCerimonialista, setPinCerimonialista] = useState(
-    config.pin_cerimonialista || ''
-  );
-  const [pinRecepcao, setPinRecepcao] = useState(config.pin_recepcao || '');
-  const [pinDj, setPinDj] = useState(config.pin_dj || '');
-  const [permissoes, setPermissoes] = useState<PermissoesEquipe>({
-    cerimonialista: config.permissoes_equipe?.cerimonialista ?? [
-      'convidados',
-      'cartoes',
-      'moderacao',
-      'recepcao',
-    ],
-    recepcao: config.permissoes_equipe?.recepcao ?? ['recepcao'],
-    dj: config.permissoes_equipe?.dj ?? ['dj'],
-  });
-
   const [wifiNome, setWifiNome] = useState(config.wifi_nome || '');
   const [wifiSenha, setWifiSenha] = useState(config.wifi_senha || '');
-
   const [permitirAlbum, setPermitirAlbum] = useState(config.permitir_album_convidados);
   const [permitirVideos, setPermitirVideos] = useState(config.permitir_videos);
 
+  const [activeReport, setActiveReport] = useState<ReportKind | null>(null);
   const [saving, setSaving] = useState(false);
-  const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(
     null
   );
@@ -101,37 +81,65 @@ export function AdminOverviewTab({
       .map((e) => `${e.cartao_id}:${e.missao_id}`)
   ).size;
 
-  const expectedGuests = convidados.filter((g) => g.status_rsvp !== 'Recusado');
-  const presentCount = expectedGuests.filter(
-    (g) => g.chegou || g.status_presenca === 'Presente'
-  ).length;
-  const presencePct =
-    expectedGuests.length > 0
-      ? Math.round((presentCount / expectedGuests.length) * 100)
+  // Estatísticas RSVP & Recepção
+  const rsvpStats = useMemo(() => {
+    let confirmados = 0;
+    let pendentes = 0;
+    let recusados = 0;
+    for (const g of convidados) {
+      if (g.status_rsvp === 'Confirmado') confirmados += 1;
+      else if (g.status_rsvp === 'Recusado') recusados += 1;
+      else pendentes += 1;
+    }
+    const total = convidados.length;
+    const expected = confirmados + pendentes;
+    const presentes = convidados.filter(
+      (g) => g.status_rsvp !== 'Recusado' && (g.chegou || g.status_presenca === 'Presente')
+    ).length;
+    return {
+      total,
+      confirmados,
+      pendentes,
+      recusados,
+      expected,
+      presentes,
+      pctConfirmados: total > 0 ? Math.round((confirmados / total) * 100) : 0,
+      pctPresentes: expected > 0 ? Math.round((presentes / expected) * 100) : 0,
+    };
+  }, [convidados]);
+
+  // Estatísticas Financeiras
+  const finStats = useMemo(() => {
+    const orcamento = Number(config.orcamento_total) || 0;
+    const contratado = fornecedores.reduce(
+      (sum, f) => sum + (Number(f.valor_contrato) || 0),
+      0
+    );
+    const pagosForn = fornecedores
+      .filter((f) => f.status_pagamento === 'Pago')
+      .reduce((sum, f) => sum + (Number(f.valor_contrato) || 0), 0);
+    const pagosParc = pagamentos
+      .filter((p) => p.status === 'Pago')
+      .reduce((sum, p) => sum + (Number(p.valor) || 0), 0);
+    const pago = pagamentos.length > 0 ? Math.max(pagosParc, pagosForn) : pagosForn;
+    const pctPago = contratado > 0 ? Math.min(100, Math.round((pago / contratado) * 100)) : 0;
+    return { orcamento, contratado, pago, pctPago };
+  }, [config.orcamento_total, fornecedores, pagamentos]);
+
+  const missionEngagementPct =
+    cartoes.length > 0
+      ? Math.round((activeAgentsCount / cartoes.length) * 100)
       : 0;
 
-  function togglePermission(
-    targetRole: keyof PermissoesEquipe,
-    moduleKey: PermissionModuleKey
-  ) {
-    setPermissoes((prev) => {
-      const current = prev[targetRole] ?? [];
-      const next = current.includes(moduleKey)
-        ? current.filter((k) => k !== moduleKey)
-        : [...current, moduleKey];
-      return { ...prev, [targetRole]: next };
-    });
-  }
+  const mesaMap = useMemo(() => {
+    const map = new Map<string, Mesa>();
+    for (const m of mesas) map.set(m.id, m);
+    return map;
+  }, [mesas]);
 
-  async function handleCopyRouteLink(path: string) {
-    const url = `${window.location.origin}${path}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedLink(path);
-      window.setTimeout(() => setCopiedLink(null), 2500);
-    } catch {
-      // noop
-    }
+  function handlePrintReport(kind: ReportKind) {
+    setActiveReport(kind);
+    window.setTimeout(() => window.print(), 100);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -139,42 +147,21 @@ export function AdminOverviewTab({
     setFeedback(null);
 
     const cleanNames = nomesNoivos.trim();
-    const cleanPin = pinAdmin.trim();
-
     if (!cleanNames) {
       setFeedback({ type: 'err', msg: 'Informe os nomes dos noivos.' });
-      return;
-    }
-    if (role === 'noivos' && cleanPin.length < 4) {
-      setFeedback({ type: 'err', msg: 'O PIN dos Noivos deve ter pelo menos 4 caracteres.' });
       return;
     }
 
     setSaving(true);
     try {
-      const payload =
-        role === 'noivos'
-          ? {
-              nomes_noivos: cleanNames,
-              data_casamento: dataCasamento.trim(),
-              pin_admin: cleanPin,
-              pin_cerimonialista: pinCerimonialista.trim() || null,
-              pin_recepcao: pinRecepcao.trim() || null,
-              pin_dj: pinDj.trim() || null,
-              permissoes_equipe: permissoes,
-              wifi_nome: wifiNome.trim(),
-              wifi_senha: wifiSenha.trim(),
-              permitir_album_convidados: permitirAlbum,
-              permitir_videos: permitirVideos,
-            }
-          : {
-              nomes_noivos: cleanNames,
-              data_casamento: dataCasamento.trim(),
-              wifi_nome: wifiNome.trim(),
-              wifi_senha: wifiSenha.trim(),
-              permitir_album_convidados: permitirAlbum,
-              permitir_videos: permitirVideos,
-            };
+      const payload = {
+        nomes_noivos: cleanNames,
+        data_casamento: dataCasamento.trim(),
+        wifi_nome: wifiNome.trim(),
+        wifi_senha: wifiSenha.trim(),
+        permitir_album_convidados: permitirAlbum,
+        permitir_videos: permitirVideos,
+      };
 
       const { data, error } = await supabase
         .from('configuracoes_casamento')
@@ -184,19 +171,8 @@ export function AdminOverviewTab({
         .maybeSingle();
 
       if (error) throw new Error(error.message);
-
-      if (data) {
-        onConfigSaved(data as ConfiguracaoCasamento);
-      } else {
-        const { data: inserted, error: insertErr } = await supabase
-          .from('configuracoes_casamento')
-          .insert({ id: config.id || 1, ...payload })
-          .select()
-          .single();
-        if (insertErr) throw new Error(insertErr.message);
-        onConfigSaved(inserted as ConfiguracaoCasamento);
-      }
-      setFeedback({ type: 'ok', msg: 'Configurações salvas com sucesso!' });
+      if (data) onConfigSaved(data as ConfiguracaoCasamento);
+      setFeedback({ type: 'ok', msg: 'Configurações do evento salvas com sucesso!' });
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -208,384 +184,511 @@ export function AdminOverviewTab({
   }
 
   return (
-    <div className="space-y-6">
-      {/* Métricas Ao Vivo (incluindo Presença) */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-olive/35 bg-olive-soft/60 p-5 shadow-editorial">
-          <div className="flex items-center justify-between">
-            <span className="micro-label text-olive">PRESENÇA AO VIVO</span>
-            <UserCheck className="h-4 w-4 text-olive" />
+    <>
+      <div className="no-print space-y-6">
+        {/* Métricas Rápidas */}
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-olive/35 bg-olive-soft/75 p-5 shadow-editorial">
+            <div className="flex items-center justify-between">
+              <span className="micro-label text-olive">PRESENÇA NO DIA</span>
+              <UserCheck className="h-4 w-4 text-olive" />
+            </div>
+            <p className="font-editorial mt-2 text-3xl font-medium text-ink">
+              {rsvpStats.presentes}{' '}
+              <span className="text-xl text-warmgray">/ {rsvpStats.expected}</span>
+            </p>
+            <p className="mt-1 text-xs font-medium text-olive">
+              {rsvpStats.presentes} de {rsvpStats.expected} presentes ({rsvpStats.pctPresentes}%)
+            </p>
           </div>
-          <p className="font-editorial mt-2 text-3xl font-medium text-ink">
-            {presentCount} <span className="text-xl text-warmgray">/ {expectedGuests.length}</span>
-          </p>
-          <p className="mt-1 text-xs font-medium text-olive">
-            {presentCount} de {expectedGuests.length} convidados presentes ({presencePct}%)
-          </p>
+
+          <div className="rounded-2xl border border-hairline bg-card p-5 shadow-editorial">
+            <div className="flex items-center justify-between">
+              <span className="micro-label">FOTOS E VÍDEOS</span>
+              <Camera className="h-4 w-4 text-olive" />
+            </div>
+            <p className="font-editorial mt-2 text-4xl font-medium text-ink">
+              {envios.length}
+            </p>
+            <p className="mt-1 text-xs text-warmgray">
+              lembranças no álbum coletivo
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-hairline bg-card p-5 shadow-editorial">
+            <div className="flex items-center justify-between">
+              <span className="micro-label">AGENTES ATIVOS</span>
+              <Users className="h-4 w-4 text-olive" />
+            </div>
+            <p className="font-editorial mt-2 text-4xl font-medium text-ink">
+              {activeAgentsCount}
+              <span className="text-xl text-warmgray"> / {cartoes.length}</span>
+            </p>
+            <p className="mt-1 text-xs text-warmgray">
+              {missionEngagementPct}% de engajamento
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-hairline bg-card p-5 shadow-editorial">
+            <div className="flex items-center justify-between">
+              <span className="micro-label">MISSÕES CONCLUÍDAS</span>
+              <CheckCircle2 className="h-4 w-4 text-olive" />
+            </div>
+            <p className="font-editorial mt-2 text-4xl font-medium text-ink">
+              {uniqueCompletedMissions}
+            </p>
+            <p className="mt-1 text-xs text-warmgray">
+              {missoes.filter((m) => m.ativa).length} missões ativas no catálogo
+            </p>
+          </div>
         </div>
 
-        <div className="rounded-2xl border border-hairline bg-card p-5 shadow-editorial">
-          <div className="flex items-center justify-between">
-            <span className="micro-label">FOTOS E VÍDEOS</span>
-            <Camera className="h-4 w-4 text-olive" />
+        {/* Gráficos Visuais + Relatórios PDF */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* Painel de Barras Visuais */}
+          <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial lg:col-span-2">
+            <div className="flex items-center justify-between border-b border-hairline pb-3">
+              <div>
+                <p className="micro-label">ESTATÍSTICAS DO EVENTO</p>
+                <h2 className="font-editorial mt-0.5 text-2xl font-medium italic text-ink">
+                  Saúde &amp; Progresso em Tempo Real
+                </h2>
+              </div>
+              <BarChart3 className="h-5 w-5 text-olive" />
+            </div>
+
+            <div className="mt-5 space-y-4">
+              {/* RSVP */}
+              <div>
+                <div className="mb-1.5 flex justify-between text-xs">
+                  <span className="font-semibold text-ink">
+                    RSVP: Confirmados ({rsvpStats.confirmados}) vs Pendentes (
+                    {rsvpStats.pendentes}) vs Recusados ({rsvpStats.recusados})
+                  </span>
+                  <span className="font-semibold text-olive">
+                    {rsvpStats.pctConfirmados}% confirmados
+                  </span>
+                </div>
+                <div className="flex h-3 w-full overflow-hidden rounded-full bg-hairline">
+                  {rsvpStats.total > 0 && (
+                    <>
+                      <div
+                        style={{
+                          width: `${(rsvpStats.confirmados / rsvpStats.total) * 100}%`,
+                        }}
+                        className="bg-olive"
+                      />
+                      <div
+                        style={{
+                          width: `${(rsvpStats.pendentes / rsvpStats.total) * 100}%`,
+                        }}
+                        className="bg-amber-300"
+                      />
+                      <div
+                        style={{
+                          width: `${(rsvpStats.recusados / rsvpStats.total) * 100}%`,
+                        }}
+                        className="bg-red-300"
+                      />
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Presença na recepção */}
+              <div>
+                <div className="mb-1.5 flex justify-between text-xs">
+                  <span className="font-semibold text-ink">
+                    Check-in na Recepção ({rsvpStats.presentes} / {rsvpStats.expected})
+                  </span>
+                  <span className="font-semibold text-olive">
+                    {rsvpStats.pctPresentes}%
+                  </span>
+                </div>
+                <div className="h-3 w-full overflow-hidden rounded-full bg-hairline">
+                  <div
+                    style={{ width: `${rsvpStats.pctPresentes}%` }}
+                    className="h-full rounded-full bg-olive transition-all duration-300"
+                  />
+                </div>
+              </div>
+
+              {/* Financeiro */}
+              {role === 'noivos' || role === 'cerimonialista' || role === 'assistente' ? (
+                <div>
+                  <div className="mb-1.5 flex justify-between text-xs">
+                    <span className="font-semibold text-ink">
+                      Financeiro: Pago ({formatCurrencyBRL(finStats.pago)}) de{' '}
+                      {formatCurrencyBRL(finStats.contratado)} contratado
+                    </span>
+                    <span className="font-semibold text-olive">
+                      {finStats.pctPago}%
+                    </span>
+                  </div>
+                  <div className="h-3 w-full overflow-hidden rounded-full bg-hairline">
+                    <div
+                      style={{ width: `${finStats.pctPago}%` }}
+                      className="h-full rounded-full bg-olive transition-all duration-300"
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Engajamento Missões */}
+              <div>
+                <div className="mb-1.5 flex justify-between text-xs">
+                  <span className="font-semibold text-ink">
+                    Engajamento no Jogo ({activeAgentsCount} de {cartoes.length}{' '}
+                    cartões ativos)
+                  </span>
+                  <span className="font-semibold text-olive">
+                    {missionEngagementPct}%
+                  </span>
+                </div>
+                <div className="h-3 w-full overflow-hidden rounded-full bg-hairline">
+                  <div
+                    style={{ width: `${missionEngagementPct}%` }}
+                    className="h-full rounded-full bg-olive transition-all duration-300"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
-          <p className="font-editorial mt-2 text-4xl font-medium text-ink">
-            {envios.length}
-          </p>
-          <p className="mt-1 text-xs text-warmgray">
-            lembranças recebidas no álbum
-          </p>
-        </div>
 
-        <div className="rounded-2xl border border-hairline bg-card p-5 shadow-editorial">
-          <div className="flex items-center justify-between">
-            <span className="micro-label">AGENTES ATIVOS</span>
-            <Users className="h-4 w-4 text-olive" />
-          </div>
-          <p className="font-editorial mt-2 text-4xl font-medium text-ink">
-            {activeAgentsCount}
-            <span className="text-xl text-warmgray"> / {cartoes.length}</span>
-          </p>
-          <p className="mt-1 text-xs text-warmgray">
-            convidados que já enviaram cenas
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-hairline bg-card p-5 shadow-editorial">
-          <div className="flex items-center justify-between">
-            <span className="micro-label">MISSÕES CONCLUÍDAS</span>
-            <CheckCircle2 className="h-4 w-4 text-olive" />
-          </div>
-          <p className="font-editorial mt-2 text-4xl font-medium text-ink">
-            {uniqueCompletedMissions}
-          </p>
-          <p className="mt-1 text-xs text-warmgray">
-            {missoes.filter((m) => m.ativa).length} missões ativas no banco
-          </p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Formulário de configurações + Wi-Fi + Equipe */}
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-6 rounded-3xl border border-hairline bg-card p-6 shadow-editorial lg:col-span-2"
-        >
-          <div>
-            <p className="micro-label">PERSONALIZAÇÃO DO CASAMENTO</p>
-            <h2 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
-              Dados, Wi-Fi &amp; Preferências
-            </h2>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* Relatórios PDF */}
+          <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
+            <div className="flex items-center justify-between border-b border-hairline pb-3">
               <div>
-                <label className="micro-label block">Nomes dos Noivos</label>
-                <input
-                  type="text"
-                  value={nomesNoivos}
-                  onChange={(e) => setNomesNoivos(e.target.value)}
-                  placeholder="Ex.: Vitória & Luis"
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
-                />
+                <p className="micro-label">EXPORTAÇÃO PARA REUNIÃO</p>
+                <h2 className="font-editorial mt-0.5 text-2xl font-medium italic text-ink">
+                  Relatórios (PDF)
+                </h2>
               </div>
-
-              <div>
-                <label className="micro-label block">Data do Casamento</label>
-                <input
-                  type="text"
-                  value={dataCasamento}
-                  onChange={(e) => setDataCasamento(e.target.value)}
-                  placeholder="Ex.: 14 de Novembro de 2028"
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="micro-label flex items-center gap-1.5">
-                  <Wifi className="h-3.5 w-3.5 text-olive" />
-                  Nome da Rede Wi-Fi da Festa
-                </label>
-                <input
-                  type="text"
-                  value={wifiNome}
-                  onChange={(e) => setWifiNome(e.target.value)}
-                  placeholder="Ex.: Casamento_Vitoria_Luis"
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="micro-label block">Senha do Wi-Fi</label>
-                <input
-                  type="text"
-                  value={wifiSenha}
-                  onChange={(e) => setWifiSenha(e.target.value)}
-                  placeholder="Ex.: amor2028"
-                  className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
-                />
-              </div>
+              <FileSpreadsheet className="h-5 w-5 text-olive" />
             </div>
 
             <div className="mt-4 space-y-2.5">
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-hairline bg-paper/50 p-3.5">
-                <div>
-                  <p className="text-sm font-medium text-ink">
-                    Permitir acesso ao Álbum Coletivo pelos convidados
-                  </p>
-                  <p className="text-xs text-warmgray">
-                    Quando ativo, os convidados podem ver e baixar as fotos em /album.
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={permitirAlbum}
-                  onChange={(e) => setPermitirAlbum(e.target.checked)}
-                  className="h-5 w-5 accent-olive"
-                />
-              </label>
+              <button
+                type="button"
+                onClick={() => handlePrintReport('convidados')}
+                className="flex w-full items-center justify-between rounded-2xl border border-hairline bg-paper/65 px-4 py-3 text-left text-xs font-semibold text-ink transition hover:border-olive/50 hover:bg-white"
+              >
+                <span>Relatório de Convidados &amp; Mesas</span>
+                <Printer className="h-4 w-4 text-olive" />
+              </button>
 
-              <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-hairline bg-paper/50 p-3.5">
-                <div>
-                  <p className="text-sm font-medium text-ink">
-                    Permitir envio de vídeos curtos
-                  </p>
-                  <p className="text-xs text-warmgray">
-                    Habilita câmera/galeria de vídeo na tela de captura dos convidados.
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={permitirVideos}
-                  onChange={(e) => setPermitirVideos(e.target.checked)}
-                  className="h-5 w-5 accent-olive"
-                />
-              </label>
+              <button
+                type="button"
+                onClick={() => handlePrintReport('cronograma')}
+                className="flex w-full items-center justify-between rounded-2xl border border-hairline bg-paper/65 px-4 py-3 text-left text-xs font-semibold text-ink transition hover:border-olive/50 hover:bg-white"
+              >
+                <span>Roteiro / Cronograma do Dia</span>
+                <Printer className="h-4 w-4 text-olive" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handlePrintReport('financeiro')}
+                className="flex w-full items-center justify-between rounded-2xl border border-hairline bg-paper/65 px-4 py-3 text-left text-xs font-semibold text-ink transition hover:border-olive/50 hover:bg-white"
+              >
+                <span>Relatório Financeiro</span>
+                <Printer className="h-4 w-4 text-olive" />
+              </button>
             </div>
           </div>
+        </div>
 
-          {/* Seção Equipe & Permissões (Exclusiva para PIN dos Noivos) */}
-          {role === 'noivos' && (
-            <div className="border-t border-hairline pt-6">
-              <div className="flex items-center justify-between">
+        {/* Configurações Gerais + Ranking */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-5 rounded-3xl border border-hairline bg-card p-6 shadow-editorial lg:col-span-2"
+          >
+            <div>
+              <p className="micro-label">PERSONALIZAÇÃO DO CASAMENTO</p>
+              <h2 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
+                Dados, Wi-Fi &amp; Preferências
+              </h2>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <p className="micro-label text-olive">EQUIPE &amp; PERMISSÕES</p>
-                  <h3 className="font-editorial mt-0.5 text-2xl font-medium italic text-ink">
-                    PINs de Acesso &amp; Painéis Dedicados
-                  </h3>
+                  <label className="micro-label block">Nomes dos Noivos</label>
+                  <input
+                    type="text"
+                    value={nomesNoivos}
+                    onChange={(e) => setNomesNoivos(e.target.value)}
+                    placeholder="Ex.: Vitória & Luis"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  />
                 </div>
-                <ShieldCheck className="h-5 w-5 text-olive" />
+
+                <div>
+                  <label className="micro-label block">Data do Casamento</label>
+                  <input
+                    type="text"
+                    value={dataCasamento}
+                    onChange={(e) => setDataCasamento(e.target.value)}
+                    placeholder="Ex.: 14 de Novembro de 2028"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="micro-label flex items-center gap-1.5">
+                    <Wifi className="h-3.5 w-3.5 text-olive" />
+                    Rede Wi-Fi da Festa
+                  </label>
+                  <input
+                    type="text"
+                    value={wifiNome}
+                    onChange={(e) => setWifiNome(e.target.value)}
+                    placeholder="Ex.: Casamento_Vitoria_Luis"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="micro-label block">Senha do Wi-Fi</label>
+                  <input
+                    type="text"
+                    value={wifiSenha}
+                    onChange={(e) => setWifiSenha(e.target.value)}
+                    placeholder="Ex.: amor2028"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  />
+                </div>
               </div>
 
-              {/* PINs */}
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div>
-                  <label className="micro-label block">PIN Noivos (Total)</label>
+              <div className="mt-4 space-y-2.5">
+                <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-hairline bg-paper/50 p-3.5">
+                  <div>
+                    <p className="text-sm font-medium text-ink">
+                      Permitir acesso ao Álbum Coletivo pelos convidados
+                    </p>
+                    <p className="text-xs text-warmgray">
+                      Quando ativo, os convidados podem ver e baixar as fotos em /album.
+                    </p>
+                  </div>
                   <input
-                    type="text"
-                    maxLength={12}
-                    value={pinAdmin}
-                    onChange={(e) => setPinAdmin(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold tracking-widest text-ink focus:border-olive focus:bg-white focus:outline-none"
+                    type="checkbox"
+                    checked={permitirAlbum}
+                    onChange={(e) => setPermitirAlbum(e.target.checked)}
+                    className="h-5 w-5 accent-olive"
                   />
-                </div>
-                <div>
-                  <label className="micro-label block">PIN Cerimonialista</label>
-                  <input
-                    type="text"
-                    maxLength={12}
-                    value={pinCerimonialista}
-                    onChange={(e) => setPinCerimonialista(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold tracking-widest text-ink focus:border-olive focus:bg-white focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="micro-label block">PIN Recepção</label>
-                  <input
-                    type="text"
-                    maxLength={12}
-                    value={pinRecepcao}
-                    onChange={(e) => setPinRecepcao(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold tracking-widest text-ink focus:border-olive focus:bg-white focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="micro-label block">PIN DJ</label>
-                  <input
-                    type="text"
-                    maxLength={12}
-                    value={pinDj}
-                    onChange={(e) => setPinDj(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-hairline bg-paper/60 px-3 py-2 text-sm font-semibold tracking-widest text-ink focus:border-olive focus:bg-white focus:outline-none"
-                  />
-                </div>
-              </div>
+                </label>
 
-              {/* Links diretos copiáveis */}
-              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {[
-                  { path: '/recepcao', label: 'Painel Recepção (/recepcao)' },
-                  { path: '/dj', label: 'Painel DJ (/dj)' },
-                  { path: '/mesas', label: 'Mesas & Check-in (/mesas)' },
-                  { path: '/resumo', label: 'Resumo Wrapped (/resumo)' },
-                ].map((lnk) => (
-                  <div
-                    key={lnk.path}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-hairline bg-paper/55 px-3 py-2 text-xs"
+                <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-hairline bg-paper/50 p-3.5">
+                  <div>
+                    <p className="text-sm font-medium text-ink">
+                      Permitir envio de vídeos curtos
+                    </p>
+                    <p className="text-xs text-warmgray">
+                      Habilita câmera/galeria de vídeo na tela de captura dos convidados.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={permitirVideos}
+                    onChange={(e) => setPermitirVideos(e.target.checked)}
+                    className="h-5 w-5 accent-olive"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {feedback && (
+              <div
+                className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
+                  feedback.type === 'ok'
+                    ? 'bg-olive-soft text-olive'
+                    : 'bg-red-50 text-red-700'
+                }`}
+              >
+                {feedback.type === 'ok' && <Check className="h-4 w-4" />}
+                {feedback.msg}
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-2xl bg-olive px-5 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-white transition hover:bg-olive-hover disabled:opacity-60"
+              >
+                {saving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                Salvar Configurações
+              </button>
+            </div>
+          </form>
+
+          <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
+            <div className="flex items-center justify-between">
+              <p className="micro-label">RANKING AO VIVO</p>
+              <Award className="h-4 w-4 text-olive" />
+            </div>
+            <h3 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
+              Líderes da Festa
+            </h3>
+
+            {ranking.length === 0 ? (
+              <p className="mt-6 text-sm text-warmgray">
+                Nenhum agente pontuou ainda.
+              </p>
+            ) : (
+              <ul className="mt-4 divide-y divide-hairline">
+                {ranking.slice(0, 6).map((agent, idx) => (
+                  <li
+                    key={String(agent.cartao_id)}
+                    className="flex items-center justify-between py-2.5 text-sm"
                   >
-                    <span className="font-medium text-ink">{lnk.label}</span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleCopyRouteLink(lnk.path)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-white px-2 py-1 text-[11px] font-medium text-ink hover:border-olive/50"
-                      >
-                        {copiedLink === lnk.path ? (
-                          <>
-                            <Check className="h-3 w-3 text-olive" />
-                            Copiado!
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3 text-olive" />
-                            Copiar
-                          </>
-                        )}
-                      </button>
-                      <a
-                        href={lnk.path}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-lg bg-olive-soft p-1 text-olive hover:bg-olive hover:text-white"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="text-xs font-semibold tabular-nums text-olive">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-ink">
+                          {agent.nome_convidado}
+                        </p>
+                        <p className="text-[11px] text-warmgray">
+                          {agent.total_cenas} cenas
+                          {agent.pontos_quiz > 0 ? ` · +${agent.pontos_quiz} quiz` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="ml-2 rounded-full bg-paper px-2.5 py-0.5 text-xs font-semibold text-olive">
+                      {agent.pontos_totais} pts
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Relatórios PDF (@media print) */}
+      {activeReport && (
+        <div className="print-only-container bg-white p-8 text-[#2D2628]">
+          <div className="mx-auto max-w-[185mm]">
+            <div className="border-b border-[#D8C3CA] pb-4 text-center">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#7A6B70]">
+                {config.nome_assessoria || 'ASSESSORIA & CERIMONIAL'} · {config.nomes_noivos}
+              </p>
+              <h1 className="font-editorial mt-1 text-2xl font-semibold">
+                {activeReport === 'convidados'
+                  ? 'Relatório de Convidados & Mesas'
+                  : activeReport === 'cronograma'
+                    ? 'Roteiro & Cronograma do Dia'
+                    : 'Relatório Financeiro do Evento'}
+              </h1>
+            </div>
+
+            {activeReport === 'convidados' && (
+              <div className="mt-5">
+                <p className="mb-3 text-xs text-[#7A6B70]">
+                  Total: {convidados.length} · Confirmados: {rsvpStats.confirmados} ·
+                  Presentes: {rsvpStats.presentes}
+                </p>
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#D8C3CA] text-[10px] uppercase">
+                      <th className="py-2">Nome</th>
+                      <th className="py-2">Família</th>
+                      <th className="py-2">RSVP</th>
+                      <th className="py-2">Mesa</th>
+                      <th className="py-2">Restrições</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {convidados.map((g) => (
+                      <tr key={g.id} className="border-b border-[#F0E4E8]">
+                        <td className="py-1.5 font-medium">{g.nome}</td>
+                        <td className="py-1.5">{g.familia || '-'}</td>
+                        <td className="py-1.5">{g.status_rsvp}</td>
+                        <td className="py-1.5">
+                          {g.mesa_id ? mesaMap.get(g.mesa_id)?.nome || '-' : '-'}
+                        </td>
+                        <td className="py-1.5">{g.restricoes_alimentares || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {activeReport === 'cronograma' && (
+              <div className="mt-5 space-y-3">
+                {cronograma.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex gap-4 border-b border-[#F0E4E8] pb-2.5 text-xs"
+                  >
+                    <span className="w-16 shrink-0 font-bold text-[#B86B77]">
+                      {item.horario}
+                    </span>
+                    <div>
+                      <p className="font-semibold">{item.titulo}</p>
+                      {item.descricao && (
+                        <p className="text-[#7A6B70]">{item.descricao}</p>
+                      )}
                     </div>
                   </div>
                 ))}
               </div>
+            )}
 
-              {/* Checkboxes de Permissões por Função */}
-              <div className="mt-5 space-y-3">
-                <p className="micro-label">MÓDULOS LIBERADOS POR FUNÇÃO</p>
-                {(
-                  [
-                    { key: 'cerimonialista', title: 'Cerimonialista' },
-                    { key: 'recepcao', title: 'Recepção' },
-                    { key: 'dj', title: 'DJ' },
-                  ] as const
-                ).map((group) => {
-                  const selected = permissoes[group.key] ?? [];
-                  return (
-                    <div
-                      key={group.key}
-                      className="rounded-2xl border border-hairline bg-paper/45 p-3.5"
-                    >
-                      <p className="text-xs font-semibold text-ink">
-                        {group.title}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {PERMISSION_MODULES.map((mod) => {
-                          const checked = selected.includes(mod.key);
-                          return (
-                            <label
-                              key={mod.key}
-                              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition ${
-                                checked
-                                  ? 'border-olive bg-olive-soft font-semibold text-olive'
-                                  : 'border-hairline bg-white text-warmgray'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => togglePermission(group.key, mod.key)}
-                                className="h-3 w-3 accent-olive"
-                              />
-                              {mod.label}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {feedback && (
-            <div
-              className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
-                feedback.type === 'ok'
-                  ? 'bg-olive-soft text-olive'
-                  : 'bg-red-50 text-red-700'
-              }`}
-            >
-              {feedback.type === 'ok' && <Check className="h-4 w-4" />}
-              {feedback.msg}
-            </div>
-          )}
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-2xl bg-olive px-5 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-white transition hover:bg-olive-hover disabled:opacity-60"
-            >
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Save className="h-4 w-4" />
-              )}
-              Salvar Configurações
-            </button>
-          </div>
-        </form>
-
-        {/* Mini ranking ao vivo */}
-        <div className="rounded-3xl border border-hairline bg-card p-6 shadow-editorial">
-          <div className="flex items-center justify-between">
-            <p className="micro-label">RANKING AO VIVO</p>
-            <Award className="h-4 w-4 text-olive" />
-          </div>
-          <h3 className="font-editorial mt-1 text-2xl font-medium italic text-ink">
-            Líderes da Festa
-          </h3>
-
-          {ranking.length === 0 ? (
-            <p className="mt-6 text-sm text-warmgray">
-              Nenhum agente pontuou ainda. Quando os convidados escanearem os cartões, o pódio aparecerá aqui.
-            </p>
-          ) : (
-            <ul className="mt-4 divide-y divide-hairline">
-              {ranking.slice(0, 6).map((agent, idx) => (
-                <li
-                  key={String(agent.cartao_id)}
-                  className="flex items-center justify-between py-2.5 text-sm"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="text-xs font-semibold tabular-nums text-olive">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-ink">
-                        {agent.nome_convidado}
-                      </p>
-                      <p className="text-[11px] text-warmgray">
-                        {agent.total_cenas} cenas
-                        {agent.pontos_quiz > 0 ? ` · +${agent.pontos_quiz} quiz` : ''}
-                      </p>
-                    </div>
+            {activeReport === 'financeiro' && (
+              <div className="mt-5 space-y-5 text-xs">
+                <div className="grid grid-cols-3 gap-3 rounded-lg border border-[#F0E4E8] p-3">
+                  <div>
+                    <p className="text-[10px] uppercase text-[#7A6B70]">Orçamento</p>
+                    <p className="text-base font-bold">
+                      {formatCurrencyBRL(finStats.orcamento)}
+                    </p>
                   </div>
-                  <span className="ml-2 rounded-full bg-paper px-2.5 py-0.5 text-xs font-semibold text-olive">
-                    {agent.pontos_totais} pts
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+                  <div>
+                    <p className="text-[10px] uppercase text-[#7A6B70]">Contratado</p>
+                    <p className="text-base font-bold">
+                      {formatCurrencyBRL(finStats.contratado)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase text-[#7A6B70]">Pago</p>
+                    <p className="text-base font-bold text-[#B86B77]">
+                      {formatCurrencyBRL(finStats.pago)}
+                    </p>
+                  </div>
+                </div>
+
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-[#D8C3CA] text-[10px] uppercase">
+                      <th className="py-2">Fornecedor</th>
+                      <th className="py-2">Categoria</th>
+                      <th className="py-2">Valor</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fornecedores.map((f) => (
+                      <tr key={f.id} className="border-b border-[#F0E4E8]">
+                        <td className="py-1.5 font-medium">{f.nome}</td>
+                        <td className="py-1.5">{f.categoria}</td>
+                        <td className="py-1.5">{formatCurrencyBRL(f.valor_contrato)}</td>
+                        <td className="py-1.5">{f.status_pagamento}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </>
   );
 }

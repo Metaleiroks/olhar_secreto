@@ -403,7 +403,7 @@ export function TelaoPage() {
         {/* QR Code fixo do álbum / jogo */}
         <section className="flex shrink-0 flex-col items-center justify-center rounded-2xl border border-hairline bg-paper/70 p-4 text-center">
           <div className="rounded-xl border border-hairline bg-white p-2 shadow-sm">
-            <QrCodeImage value={qrUrl} size={136} darkColor="#2C2C2A" />
+            <QrCodeImage value={qrUrl} size={136} darkColor="#2D2628" />
           </div>
 
           <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink">

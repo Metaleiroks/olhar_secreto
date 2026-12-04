@@ -5,6 +5,7 @@ import {
   Edit3,
   Layers,
   Loader2,
+  MessageCircle,
   Plus,
   Search,
   Trash2,
@@ -22,6 +23,7 @@ import type {
 import { supabase } from '../../lib/supabase';
 
 interface AdminGuestsTabProps {
+  nomesNoivos: string;
   convidados: Convidado[];
   mesas: Mesa[];
   onRefresh: () => Promise<void>;
@@ -32,6 +34,7 @@ const VINCULO_OPTIONS: VinculoConvidado[] = ['Família', 'Amigo', 'Padrinho'];
 const RSVP_OPTIONS: StatusRsvp[] = ['Pendente', 'Confirmado', 'Recusado'];
 
 export function AdminGuestsTab({
+  nomesNoivos,
   convidados,
   mesas,
   onRefresh,
@@ -349,6 +352,12 @@ export function AdminGuestsTab({
       setBusy(false);
     }
   }
+
+  const buildRsvpWhatsappLink = (guestName: string) => {
+    const rsvpUrl = `${window.location.origin}/rsvp`;
+    const msg = `Olá, ${guestName}! 💕 Estamos preparando tudo com muito carinho para o casamento de ${nomesNoivos}. Por favor, confirme sua presença e nos avise caso tenha alguma restrição alimentar neste link: ${rsvpUrl}`;
+    return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  };
 
   const rsvpBadgeCls = (status: string) => {
     if (status === 'Confirmado') return 'bg-olive-soft text-olive border-olive/30';
@@ -903,6 +912,17 @@ export function AdminGuestsTab({
                       </option>
                     ))}
                   </select>
+
+                  <a
+                    href={buildRsvpWhatsappLink(g.nome)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Convidar para confirmar RSVP no WhatsApp"
+                    className="inline-flex items-center gap-1 rounded-xl bg-[#25D366] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#1FB857]"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Enviar RSVP no WhatsApp
+                  </a>
 
                   <button
                     type="button"

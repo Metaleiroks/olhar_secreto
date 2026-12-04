@@ -90,25 +90,25 @@ export function PrintableTableDisplay({
     }
   > = {
     botanico: {
-      containerBg: 'bg-[#FAF8F3]',
-      borderClass: 'border-[#D5CFC3]',
-      innerBorderClass: 'border-[#E6E1D7]',
+      containerBg: 'bg-[#FDF9FA]',
+      borderClass: 'border-[#E5CED5]',
+      innerBorderClass: 'border-[#F0E4E8]',
       accentText: 'text-olive',
-      qrColor: '#2C2C2A',
+      qrColor: '#2D2628',
     },
     minimalista: {
       containerBg: 'bg-white',
-      borderClass: 'border-[#DCD7CE]',
-      innerBorderClass: 'border-[#ECE8E1]',
+      borderClass: 'border-[#F0E4E8]',
+      innerBorderClass: 'border-[#F7E8EB]',
       accentText: 'text-olive',
-      qrColor: '#2C2C2A',
+      qrColor: '#2D2628',
     },
     campestre: {
-      containerBg: 'bg-[#FCFBF8]',
-      borderClass: 'border-[#E0DAD0]',
-      innerBorderClass: 'border-[#EDE8DF]',
-      accentText: 'text-[#6F7D52]',
-      qrColor: '#2C2C2A',
+      containerBg: 'bg-[#FFFDFD]',
+      borderClass: 'border-[#ECD7DE]',
+      innerBorderClass: 'border-[#F5E7EC]',
+      accentText: 'text-[#9E5561]',
+      qrColor: '#2D2628',
     },
     bordo: {
       containerBg: 'bg-[#FDF9F5]',

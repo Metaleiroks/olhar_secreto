@@ -14,17 +14,19 @@ import {
   Music,
   RefreshCw,
 } from 'lucide-react';
-import type { ConfiguracaoCasamento, PedidoMusica } from '../types/database';
+import type { Assistente, ConfiguracaoCasamento, PedidoMusica } from '../types/database';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 
 const DJ_AUTH_KEY = 'missao_casamento_dj_ok';
 const ADMIN_ROLE_KEY = 'missao_casamento_admin_role';
+const ADMIN_ASSISTANT_ID_KEY = 'missao_casamento_assistant_id';
 
 type DjFilter = 'fila' | 'tocadas' | 'bloqueadas' | 'todas';
 
 export function DjPage() {
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
+  const [assistentes, setAssistentes] = useState<Assistente[]>([]);
   const [songs, setSongs] = useState<PedidoMusica[]>([]);
 
   const [unlocked, setUnlocked] = useState(() => {
@@ -40,16 +42,28 @@ export function DjPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, res] = await Promise.all([
+      const [cfg, res, aRes] = await Promise.all([
         fetchWeddingConfig(),
         supabase
           .from('pedidos_musica')
           .select('*')
           .order('votos', { ascending: false })
           .order('criado_em', { ascending: true }),
+        supabase.from('assistentes').select('*').eq('ativo', true),
       ]);
       setConfig(cfg);
       setSongs((res.data ?? []) as PedidoMusica[]);
+      const activeAssistants = (aRes.data ?? []) as Assistente[];
+      setAssistentes(activeAssistants);
+
+      const savedRole = sessionStorage.getItem(ADMIN_ROLE_KEY);
+      const savedAssistantId = sessionStorage.getItem(ADMIN_ASSISTANT_ID_KEY);
+      if (savedRole === 'assistente' && savedAssistantId) {
+        const assistant = activeAssistants.find((a) => a.id === savedAssistantId);
+        if (assistant?.permissoes?.includes('dj')) {
+          setUnlocked(true);
+        }
+      }
     } catch (err) {
       console.error('Erro ao carregar fila do DJ:', err);
     } finally {
@@ -73,6 +87,11 @@ export function DjPage() {
     const cerimonialPerm = config.permissoes_equipe?.cerimonialista ?? [];
     if (cerimonialPerm.includes('dj') && config.pin_cerimonialista) {
       allowedPins.push(config.pin_cerimonialista.trim());
+    }
+    for (const a of assistentes) {
+      if (a.ativo && a.pin && a.permissoes?.includes('dj')) {
+        allowedPins.push(a.pin.trim());
+      }
     }
 
     if (entered && allowedPins.includes(entered)) {

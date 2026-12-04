@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  Assistente,
   ConfiguracaoCasamento,
   Convidado,
   Mesa,
@@ -23,10 +24,12 @@ import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 
 const RECEPCAO_AUTH_KEY = 'missao_casamento_recepcao_ok';
 const ADMIN_ROLE_KEY = 'missao_casamento_admin_role';
+const ADMIN_ASSISTANT_ID_KEY = 'missao_casamento_assistant_id';
 
 export function RecepcaoPage() {
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
+  const [assistentes, setAssistentes] = useState<Assistente[]>([]);
   const [convidados, setConvidados] = useState<Convidado[]>([]);
   const [mesas, setMesas] = useState<Mesa[]>([]);
 
@@ -46,14 +49,26 @@ export function RecepcaoPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, gRes, mRes] = await Promise.all([
+      const [cfg, gRes, mRes, aRes] = await Promise.all([
         fetchWeddingConfig(),
         supabase.from('convidados').select('*').order('nome', { ascending: true }),
         supabase.from('mesas').select('*').order('nome', { ascending: true }),
+        supabase.from('assistentes').select('*').eq('ativo', true),
       ]);
       setConfig(cfg);
       setConvidados((gRes.data ?? []) as Convidado[]);
       setMesas((mRes.data ?? []) as Mesa[]);
+      const activeAssistants = (aRes.data ?? []) as Assistente[];
+      setAssistentes(activeAssistants);
+
+      const savedRole = sessionStorage.getItem(ADMIN_ROLE_KEY);
+      const savedAssistantId = sessionStorage.getItem(ADMIN_ASSISTANT_ID_KEY);
+      if (savedRole === 'assistente' && savedAssistantId) {
+        const assistant = activeAssistants.find((a) => a.id === savedAssistantId);
+        if (assistant?.permissoes?.includes('recepcao')) {
+          setUnlocked(true);
+        }
+      }
     } catch (err) {
       console.error('Erro ao carregar Recepção:', err);
     } finally {
@@ -130,6 +145,11 @@ export function RecepcaoPage() {
     const cerimonialPerm = config.permissoes_equipe?.cerimonialista ?? ['recepcao'];
     if (cerimonialPerm.includes('recepcao') && config.pin_cerimonialista) {
       allowedPins.push(config.pin_cerimonialista.trim());
+    }
+    for (const a of assistentes) {
+      if (a.ativo && a.pin && a.permissoes?.includes('recepcao')) {
+        allowedPins.push(a.pin.trim());
+      }
     }
 
     if (entered && allowedPins.includes(entered)) {

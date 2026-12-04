@@ -10,15 +10,17 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import type { ConfiguracaoCasamento, Convidado, Mesa } from '../types/database';
+import type { Assistente, ConfiguracaoCasamento, Convidado, Mesa } from '../types/database';
 import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
 
 const ADMIN_ROLE_KEY = 'missao_casamento_admin_role';
+const ADMIN_ASSISTANT_ID_KEY = 'missao_casamento_assistant_id';
 const RECEPCAO_AUTH_KEY = 'missao_casamento_recepcao_ok';
 
 export function MesasPage() {
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
+  const [assistentes, setAssistentes] = useState<Assistente[]>([]);
   const [convidados, setConvidados] = useState<Convidado[]>([]);
   const [mesas, setMesas] = useState<Mesa[]>([]);
   const [search, setSearch] = useState('');
@@ -35,14 +37,25 @@ export function MesasPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [cfg, gRes, mRes] = await Promise.all([
+      const [cfg, gRes, mRes, aRes] = await Promise.all([
         fetchWeddingConfig(),
         supabase.from('convidados').select('*').order('nome', { ascending: true }),
         supabase.from('mesas').select('*').order('nome', { ascending: true }),
+        supabase.from('assistentes').select('*').eq('ativo', true),
       ]);
       setConfig(cfg);
       setConvidados((gRes.data ?? []) as Convidado[]);
       setMesas((mRes.data ?? []) as Mesa[]);
+      const activeAssistants = (aRes.data ?? []) as Assistente[];
+      setAssistentes(activeAssistants);
+      const savedRole = sessionStorage.getItem(ADMIN_ROLE_KEY);
+      const savedAssistantId = sessionStorage.getItem(ADMIN_ASSISTANT_ID_KEY);
+      if (savedRole === 'assistente' && savedAssistantId) {
+        const assistant = activeAssistants.find((a) => a.id === savedAssistantId);
+        if (assistant?.permissoes?.includes('recepcao')) {
+          setReceptionMode(true);
+        }
+      }
     } catch (err) {
       console.error('Erro ao carregar mesas:', err);
     } finally {
@@ -95,6 +108,9 @@ export function MesasPage() {
       (config.pin_admin || '1234').trim(),
       (config.pin_cerimonialista || '').trim(),
       (config.pin_recepcao || '').trim(),
+      ...assistentes
+        .filter((a) => a.ativo && a.pin && a.permissoes?.includes('recepcao'))
+        .map((a) => a.pin.trim()),
     ].filter(Boolean);
 
     if (allowed.includes(entered)) {

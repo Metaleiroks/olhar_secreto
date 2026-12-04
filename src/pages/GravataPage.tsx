@@ -115,7 +115,7 @@ export function GravataPage() {
         particleCount: 85,
         spread: 80,
         origin: { y: 0.4 },
-        colors: ['#5D6B42', '#8FA06D', '#D4AF37', '#C97B63', '#EAE6DF'],
+        colors: ['#B86B77', '#D99BA5', '#F7E8EB', '#D4AF37', '#2D2628'],
       });
 
       setSelectedCota(null);

@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from 'react';
+import { saveAs } from 'file-saver';
 import {
+  Calendar,
+  CalendarPlus,
   Check,
   Clock,
+  Download,
   Loader2,
   MapPin,
   Pencil,
@@ -34,6 +38,50 @@ const PRESET_SCHEDULE = [
   { horario: '21:30', titulo: 'Pista Liberada & Operação Gravata', descricao: 'DJ, entrega do buquê e diversão até de madrugada.', ordem: 6 },
 ];
 
+function parseEventBaseDate(raw: string): { y: number; m: number; d: number } {
+  const s = (raw || '').trim();
+  const iso = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return { y: Number(iso[1]), m: Number(iso[2]), d: Number(iso[3]) };
+
+  const br = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (br) return { y: Number(br[3]), m: Number(br[2]), d: Number(br[1]) };
+
+  const months: Record<string, number> = {
+    janeiro: 1, fevereiro: 2, marco: 3, março: 3, abril: 4, maio: 5, junho: 6,
+    julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12,
+  };
+  const pt = s.toLowerCase().match(/(\d{1,2})\s+de\s+([a-zç]+)\s+de\s+(\d{4})/);
+  if (pt && months[pt[2]]) {
+    return { y: Number(pt[3]), m: months[pt[2]], d: Number(pt[1]) };
+  }
+
+  const yearOnly = s.match(/(20\d{2})/);
+  if (yearOnly) return { y: Number(yearOnly[1]), m: 11, d: 14 };
+
+  const now = new Date();
+  return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
+}
+
+function buildCalendarTimestamps(
+  baseDate: { y: number; m: number; d: number },
+  horarioRaw: string
+): { start: string; end: string } {
+  const match = (horarioRaw || '').trim().match(/^(\d{1,2})[:hH](\d{2})$/);
+  const hh = match ? Math.min(23, Number(match[1])) : 18;
+  const mm = match ? Math.min(59, Number(match[2])) : 0;
+
+  const startDt = new Date(baseDate.y, baseDate.m - 1, baseDate.d, hh, mm, 0);
+  const endDt = new Date(startDt.getTime() + 60 * 60 * 1000);
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(
+      d.getDate()
+    ).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}${String(
+      d.getMinutes()
+    ).padStart(2, '0')}00`;
+
+  return { start: fmt(startDt), end: fmt(endDt) };
+}
+
 export function AdminGuideTab({
   config,
   cronograma,
@@ -55,9 +103,9 @@ export function AdminGuideTab({
   const [paleta, setPaleta] = useState<string[]>(
     Array.isArray(config.paleta_cores) && config.paleta_cores.length > 0
       ? config.paleta_cores
-      : ['#5D6B42', '#D4C5B0', '#8C7A6B', '#2C2C2A']
+      : ['#B86B77', '#E6CCD2', '#8F7A82', '#2D2628']
   );
-  const [newColor, setNewColor] = useState('#A3B18A');
+  const [newColor, setNewColor] = useState('#B86B77');
   const [contatos, setContatos] = useState<ContatoUtil[]>(
     Array.isArray(config.contatos_uteis) ? config.contatos_uteis : []
   );
@@ -202,6 +250,58 @@ export function AdminGuideTab({
     }
   }
 
+  function getGoogleCalendarUrl(item: CronogramaItem): string {
+    const base = parseEventBaseDate(config.data_casamento);
+    const { start, end } = buildCalendarTimestamps(base, item.horario);
+    const text = `${config.nomes_noivos} — ${item.titulo}`;
+    const details = item.descricao || `Cronograma do evento ${config.nomes_noivos}`;
+    const location = config.endereco_evento || '';
+    const params = new URLSearchParams({
+      action: 'TEMPLATE',
+      text,
+      dates: `${start}/${end}`,
+      details,
+      location,
+    });
+    return `https://calendar.google.com/calendar/render?${params.toString()}`;
+  }
+
+  function handleExportIcs() {
+    if (cronograma.length === 0) return;
+    const base = parseEventBaseDate(config.data_casamento);
+    const events = cronograma
+      .map((item) => {
+        const { start, end } = buildCalendarTimestamps(base, item.horario);
+        const cleanSummary = `${config.nomes_noivos} - ${item.titulo}`.replace(/\n/g, ' ');
+        const cleanDesc = (item.descricao || '').replace(/\n/g, '\\n');
+        const cleanLoc = (config.endereco_evento || '').replace(/\n/g, ' ');
+        return [
+          'BEGIN:VEVENT',
+          `UID:${item.id}@missao-casamento`,
+          `DTSTART:${start}`,
+          `DTEND:${end}`,
+          `SUMMARY:${cleanSummary}`,
+          `DESCRIPTION:${cleanDesc}`,
+          `LOCATION:${cleanLoc}`,
+          'END:VEVENT',
+        ].join('\r\n');
+      })
+      .join('\r\n');
+
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Missao Casamento//PT-BR',
+      events,
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    saveAs(
+      new Blob([ics], { type: 'text/calendar;charset=utf-8' }),
+      'cronograma-casamento.ics'
+    );
+  }
+
   return (
     <div className="space-y-6">
       {statusMsg && (
@@ -223,15 +323,27 @@ export function AdminGuideTab({
             </h2>
           </div>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleLoadPresetSchedule}
-            className="inline-flex items-center gap-2 rounded-2xl border border-olive/35 bg-olive-soft px-4 py-2 text-xs font-semibold text-olive transition hover:bg-olive hover:text-white"
-          >
-            <Sparkles className="h-4 w-4" />
-            Carregar roteiro exemplo
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {cronograma.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportIcs}
+                className="inline-flex items-center gap-2 rounded-2xl border border-hairline bg-paper px-4 py-2 text-xs font-semibold text-ink transition hover:border-olive/50"
+              >
+                <Download className="h-4 w-4 text-olive" />
+                Exportar Cronograma (.ics)
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleLoadPresetSchedule}
+              className="inline-flex items-center gap-2 rounded-2xl border border-olive/35 bg-olive-soft px-4 py-2 text-xs font-semibold text-olive transition hover:bg-olive hover:text-white"
+            >
+              <Sparkles className="h-4 w-4" />
+              Carregar roteiro exemplo
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSaveScheduleItem} className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-12">
@@ -312,6 +424,17 @@ export function AdminGuideTab({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  <a
+                    href={getGoogleCalendarUrl(item)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Adicionar ao Google Agenda"
+                    className="inline-flex items-center gap-1 rounded-xl border border-hairline bg-paper px-2.5 py-1.5 text-[11px] font-medium text-ink transition hover:border-olive/50 hover:text-olive"
+                  >
+                    <CalendarPlus className="h-3.5 w-3.5 text-olive" />
+                    <span className="hidden sm:inline">Google Agenda</span>
+                    <Calendar className="h-3 w-3 sm:hidden" />
+                  </a>
                   <button
                     type="button"
                     onClick={() => {

@@ -43,6 +43,12 @@ const QuizPage = lazy(() =>
 const ResumoPage = lazy(() =>
   import('./pages/ResumoPage').then((m) => ({ default: m.ResumoPage }))
 );
+const OrcamentoPage = lazy(() =>
+  import('./pages/OrcamentoPage').then((m) => ({ default: m.OrcamentoPage }))
+);
+const RsvpPage = lazy(() =>
+  import('./pages/RsvpPage').then((m) => ({ default: m.RsvpPage }))
+);
 
 function PageLoader() {
   return (
@@ -70,6 +76,8 @@ export function App() {
           <Route path="/recados" element={<RecadosPage />} />
           <Route path="/quiz" element={<QuizPage />} />
           <Route path="/mesas" element={<MesasPage />} />
+          <Route path="/rsvp" element={<RsvpPage />} />
+          <Route path="/orcamento" element={<OrcamentoPage />} />
           <Route path="/recepcao" element={<RecepcaoPage />} />
           <Route path="/dj" element={<DjPage />} />
           <Route path="/telao" element={<TelaoPage />} />

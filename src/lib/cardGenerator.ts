@@ -77,18 +77,18 @@ export const CARD_DESIGN_STYLES: {
 }[] = [
   {
     id: 'botanico',
-    label: 'Botânico Oliva',
-    description: 'Fundo creme com moldura sutil e raminhos oliva delicados',
+    label: 'Rosa Botânico',
+    description: 'Fundo rosado suave com moldura sutil e raminhos dusty rose',
   },
   {
     id: 'minimalista',
     label: 'Clássico Minimalista',
-    description: 'Papelaria branca pura com filete duplo e selo editorial',
+    description: 'Papelaria branca pura com filete duplo e selo rosa editorial',
   },
   {
     id: 'campestre',
-    label: 'Floral Campestre',
-    description: 'Flores silvestres sutis no topo e na base do cartão',
+    label: 'Floral Romântico',
+    description: 'Flores delicadas nos cantos em tom dusty rose suave',
   },
   {
     id: 'bordo',
@@ -130,7 +130,7 @@ function drawOliveSprig(
   y: number,
   angle: number,
   scale = 1,
-  color = '#5D6B42'
+  color = '#B86B77'
 ) {
   ctx.save();
   ctx.translate(x, y);
@@ -237,28 +237,28 @@ export async function renderCardToHighResPngBlob(
     }
   > = {
     botanico: {
-      bg: '#FAF8F3',
-      border: '#D5CFC3',
-      accent: '#5D6B42',
-      text: '#2C2C2A',
-      muted: '#7A766E',
-      qrFg: '#2C2C2A',
+      bg: '#FDF9FA',
+      border: '#E5CED5',
+      accent: '#B86B77',
+      text: '#2D2628',
+      muted: '#7A6B70',
+      qrFg: '#2D2628',
     },
     minimalista: {
       bg: '#FFFFFF',
-      border: '#DCD7CE',
-      accent: '#5D6B42',
-      text: '#2C2C2A',
-      muted: '#7A766E',
-      qrFg: '#2C2C2A',
+      border: '#F0E4E8',
+      accent: '#B86B77',
+      text: '#2D2628',
+      muted: '#7A6B70',
+      qrFg: '#2D2628',
     },
     campestre: {
-      bg: '#FCFBF8',
-      border: '#E0DAD0',
-      accent: '#6F7D52',
-      text: '#2C2C2A',
-      muted: '#7A766E',
-      qrFg: '#2C2C2A',
+      bg: '#FFFDFD',
+      border: '#ECD7DE',
+      accent: '#9E5561',
+      text: '#2D2628',
+      muted: '#7A6B70',
+      qrFg: '#2D2628',
     },
     bordo: {
       bg: '#FDF9F5',
@@ -547,9 +547,9 @@ export async function downloadTableDisplayPng(
     CardDesignStyle,
     { bg: string; border: string; accent: string; text: string; muted: string; qrFg: string }
   > = {
-    botanico: { bg: '#FAF8F3', border: '#D5CFC3', accent: '#5D6B42', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
-    minimalista: { bg: '#FFFFFF', border: '#DCD7CE', accent: '#5D6B42', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
-    campestre: { bg: '#FCFBF8', border: '#E0DAD0', accent: '#6F7D52', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    botanico: { bg: '#FDF9FA', border: '#E5CED5', accent: '#B86B77', text: '#2D2628', muted: '#7A6B70', qrFg: '#2D2628' },
+    minimalista: { bg: '#FFFFFF', border: '#F0E4E8', accent: '#B86B77', text: '#2D2628', muted: '#7A6B70', qrFg: '#2D2628' },
+    campestre: { bg: '#FFFDFD', border: '#ECD7DE', accent: '#9E5561', text: '#2D2628', muted: '#7A6B70', qrFg: '#2D2628' },
     bordo: { bg: '#FDF9F5', border: '#8D3B3B', accent: '#8D3B3B', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
     kraft: { bg: '#EFE4CE', border: '#C9B38C', accent: '#A96144', text: '#3A3129', muted: '#756657', qrFg: '#3A3129' },
   };
@@ -686,9 +686,9 @@ export async function downloadFavorTagPng(
     CardDesignStyle,
     { bg: string; border: string; accent: string; text: string; muted: string; qrFg: string }
   > = {
-    botanico: { bg: '#FAF8F3', border: '#D5CFC3', accent: '#5D6B42', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
-    minimalista: { bg: '#FFFFFF', border: '#DCD7CE', accent: '#5D6B42', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
-    campestre: { bg: '#FCFBF8', border: '#E0DAD0', accent: '#6F7D52', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
+    botanico: { bg: '#FDF9FA', border: '#E5CED5', accent: '#B86B77', text: '#2D2628', muted: '#7A6B70', qrFg: '#2D2628' },
+    minimalista: { bg: '#FFFFFF', border: '#F0E4E8', accent: '#B86B77', text: '#2D2628', muted: '#7A6B70', qrFg: '#2D2628' },
+    campestre: { bg: '#FFFDFD', border: '#ECD7DE', accent: '#9E5561', text: '#2D2628', muted: '#7A6B70', qrFg: '#2D2628' },
     bordo: { bg: '#FDF9F5', border: '#8D3B3B', accent: '#8D3B3B', text: '#2C2C2A', muted: '#7A766E', qrFg: '#2C2C2A' },
     kraft: { bg: '#EFE4CE', border: '#C9B38C', accent: '#A96144', text: '#3A3129', muted: '#756657', qrFg: '#3A3129' },
   };

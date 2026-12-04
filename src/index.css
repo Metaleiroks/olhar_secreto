@@ -4,17 +4,17 @@
 
 @layer base {
   html {
-    background-color: #f7f5f0;
-    color: #2c2c2a;
+    background-color: #fdf9fa;
+    color: #2d2628;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
     min-height: 100dvh;
-    background-color: #f7f5f0;
+    background-color: #fdf9fa;
     background-image: radial-gradient(
-      rgba(93, 107, 66, 0.035) 0.75px,
+      rgba(184, 107, 119, 0.045) 0.75px,
       transparent 0.75px
     );
     background-size: 24px 24px;
@@ -36,16 +36,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #f7f5f0;
+  background: #fdf9fa;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d8d2c7;
+  background: #e2ced4;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #5d6b42;
+  background: #b86b77;
 }
 
 /* ============================================================================
@@ -97,7 +97,7 @@
   }
 
   .print-card-cell {
-    border: 0.6pt dashed #c7c0b5;
+    border: 0.6pt dashed #d8c3ca;
     padding: 4mm;
     display: flex;
     align-items: center;
@@ -132,7 +132,7 @@
   }
 
   .print-a5-cell {
-    border: 0.6pt dashed #c7c0b5;
+    border: 0.6pt dashed #d8c3ca;
     padding: 5mm;
     display: flex;
     align-items: center;
@@ -156,7 +156,7 @@
   }
 
   .print-tag-cell {
-    border: 0.5pt dashed #c7c0b5;
+    border: 0.5pt dashed #d8c3ca;
     display: flex;
     align-items: center;
     justify-content: center;

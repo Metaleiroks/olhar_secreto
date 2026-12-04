@@ -15,7 +15,13 @@ export type PermissionModuleKey =
   | 'quiz'
   | 'moderacao'
   | 'recepcao'
-  | 'dj';
+  | 'dj'
+  | 'crm'
+  | 'financeiro'
+  | 'contrato'
+  | 'equipe_dia'
+  | 'modelos'
+  | 'assistentes';
 
 export interface PermissoesEquipe {
   cerimonialista?: PermissionModuleKey[];
@@ -48,6 +54,14 @@ export interface ConfiguracaoCasamento {
   contatos_uteis?: ContatoUtil[] | null;
   wifi_nome?: string | null;
   wifi_senha?: string | null;
+  nome_assessoria?: string | null;
+  logo_url?: string | null;
+  contratante_nome?: string | null;
+  contratante_cpf?: string | null;
+  contratante_endereco?: string | null;
+  valor_assessoria?: number | null;
+  forma_pagamento?: string | null;
+  clausulas_extras?: string | null;
 }
 
 export interface Missao {
@@ -229,4 +243,77 @@ export interface QuizResposta {
   criado_em: string;
 }
 
-export type AdminRole = 'noivos' | 'cerimonialista' | 'recepcao' | 'dj';
+export type LeadEtapa = 'novo' | 'reuniao' | 'orcamento' | 'fechado' | 'perdido';
+
+export interface LeadOrcamento {
+  id: string;
+  nome_cliente: string;
+  whatsapp: string;
+  email: string;
+  tipo_evento: string;
+  data_prevista: string;
+  qtd_convidados: number;
+  orcamento_estimado: number;
+  etapa: LeadEtapa | string;
+  observacoes: string;
+  criado_em?: string;
+}
+
+export type StatusPagamentoParcela = 'Pendente' | 'Pago' | 'Atrasado';
+
+export interface PagamentoParcela {
+  id: string;
+  descricao: string;
+  fornecedor_nome: string;
+  valor: number;
+  data_vencimento: string;
+  status: StatusPagamentoParcela | string;
+  criado_em?: string;
+}
+
+export type StatusEquipeDia = 'Confirmado' | 'Chegou' | 'Faltou';
+
+export interface EquipeDiaMembro {
+  id: string;
+  nome: string;
+  funcao: string;
+  telefone: string;
+  horario_chegada: string;
+  status: StatusEquipeDia | string;
+  observacoes: string;
+}
+
+export interface ModeloEventoTarefa {
+  titulo: string;
+  prazo?: string;
+}
+
+export interface ModeloEventoCronograma {
+  horario: string;
+  titulo: string;
+  descricao?: string;
+}
+
+export interface ModeloEvento {
+  id: string;
+  nome: string;
+  tarefas_padrao: (string | ModeloEventoTarefa)[];
+  cronograma_padrao: ModeloEventoCronograma[];
+  criado_em?: string;
+}
+
+export interface Assistente {
+  id: string;
+  nome: string;
+  cargo: string;
+  pin: string;
+  permissoes: PermissionModuleKey[];
+  ativo: boolean;
+}
+
+export type AdminRole =
+  | 'noivos'
+  | 'cerimonialista'
+  | 'recepcao'
+  | 'dj'
+  | 'assistente';
