@@ -166,7 +166,7 @@ export function AdminOverviewTab({
                 type="text"
                 value={nomesNoivos}
                 onChange={(e) => setNomesNoivos(e.target.value)}
-                placeholder="Ex.: Clara & Mateus"
+                placeholder="Ex.: Vitória & Luis"
                 className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
               />
             </div>

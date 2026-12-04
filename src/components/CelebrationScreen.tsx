@@ -122,11 +122,11 @@ export function CelebrationScreen({
           {motivationalLine}
         </p>
 
-        {/* Linha de progresso com 5 bolinhas */}
-        <div className="mx-auto mt-6 max-w-[260px]">
+        {/* Linha de progresso dinâmica (3 a 6 bolinhas) */}
+        <div className="mx-auto mt-6 max-w-[280px]">
           <div className="relative flex items-center justify-between">
             <div className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-hairline" />
-            {missoesDoCartao.slice(0, 5).map((missao) => {
+            {missoesDoCartao.map((missao) => {
               const done = completedMissionIds.has(String(missao.id));
               return (
                 <div
@@ -143,7 +143,7 @@ export function CelebrationScreen({
             })}
           </div>
           <p className="mt-2.5 text-xs text-warmgray">
-            {completedMissionIds.size} de {Math.min(5, missoesDoCartao.length)} capturadas
+            {completedMissionIds.size} de {missoesDoCartao.length} capturadas
             {extrasCount > 0 ? ` · +${extrasCount} ${extrasCount === 1 ? 'extra' : 'extras'}` : ''}
           </p>
         </div>
@@ -154,7 +154,7 @@ export function CelebrationScreen({
         <p className="micro-label">AINDA FALTAM CAPTURAR</p>
         {remainingMissions.length === 0 ? (
           <p className="mt-2.5 text-sm font-medium text-olive">
-            Todas as 5 missões principais concluídas! Você pode continuar enviando flagras extras.
+            Todas as {missoesDoCartao.length} missões principais concluídas! Você pode continuar enviando flagras extras.
           </p>
         ) : (
           <ul className="mt-3 space-y-2">

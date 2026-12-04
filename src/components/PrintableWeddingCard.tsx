@@ -76,6 +76,8 @@ export function PrintableWeddingCard({
   };
 
   const cfg = styleConfig[designStyle];
+  const guestName = cartao.nome_convidado?.trim();
+  const isSixMissions = missoes.length >= 6;
 
   return (
     <div
@@ -132,12 +134,15 @@ export function PrintableWeddingCard({
 
       {/* Cabeçalho */}
       <div className="relative z-10 text-center">
-        <p className="text-[8.5px] font-semibold uppercase tracking-[0.22em] text-warmgray">
-          AGENTE Nº {cartao.numero_agente}
+        <p className="mx-auto max-w-[92%] truncate text-[8.5px] font-semibold uppercase tracking-[0.16em] text-warmgray">
+          Agente Nº {cartao.numero_agente}
+          {guestName ? (
+            <span className={`font-semibold ${cfg.accentText}`}> · {guestName}</span>
+          ) : null}
         </p>
         <h3
           className={`font-editorial italic leading-tight text-ink ${
-            compact ? 'mt-0.5 text-[24px]' : 'mt-1 text-[28px]'
+            compact ? 'mt-0.5 text-[23px]' : 'mt-1 text-[28px]'
           }`}
         >
           Missão Secreta
@@ -146,12 +151,22 @@ export function PrintableWeddingCard({
           {nomesNoivos}
           {dataCasamento ? ` · ${dataCasamento}` : ''}
         </p>
-        <div className="mx-auto my-2 h-px w-16 bg-hairline" />
+        <div className="mx-auto my-1.5 h-px w-16 bg-hairline" />
       </div>
 
-      {/* 5 Missões com coraçãozinho */}
-      <ul className={`relative z-10 mx-auto w-full max-w-[92%] ${compact ? 'space-y-1.5' : 'space-y-2'}`}>
-        {missoes.slice(0, 5).map((missao) => (
+      {/* Missões (3 a 6) com coraçãozinho */}
+      <ul
+        className={`relative z-10 mx-auto w-full max-w-[92%] ${
+          compact
+            ? isSixMissions
+              ? 'space-y-1'
+              : 'space-y-1.5'
+            : isSixMissions
+              ? 'space-y-1.5'
+              : 'space-y-2'
+        }`}
+      >
+        {missoes.map((missao) => (
           <li key={String(missao.id)} className="flex items-start gap-2 text-left">
             <Heart
               className={`mt-1 shrink-0 ${cfg.heartColor} ${
@@ -161,7 +176,13 @@ export function PrintableWeddingCard({
             />
             <span
               className={`font-editorial font-medium leading-snug text-ink ${
-                compact ? 'text-[13px]' : 'text-[15px]'
+                compact
+                  ? isSixMissions
+                    ? 'text-[12px]'
+                    : 'text-[13px]'
+                  : isSixMissions
+                    ? 'text-[14px]'
+                    : 'text-[15px]'
               }`}
             >
               {missao.titulo}
@@ -171,11 +192,11 @@ export function PrintableWeddingCard({
       </ul>
 
       {/* Base com QR Code */}
-      <div className="relative z-10 mt-2 flex flex-col items-center pt-1 text-center">
+      <div className="relative z-10 mt-1.5 flex flex-col items-center pt-1 text-center">
         <div className="rounded border border-hairline bg-white p-1.5 shadow-sm">
           <QrCodeImage
             value={targetUrl}
-            size={compact ? 72 : 84}
+            size={compact ? (isSixMissions ? 64 : 72) : isSixMissions ? 74 : 84}
             darkColor={cfg.qrColor}
           />
         </div>

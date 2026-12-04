@@ -262,7 +262,7 @@ export function SpyCardPage() {
     );
   }
 
-  const totalMain = Math.min(5, missoesDoCartao.length || 5);
+  const totalMain = missoesDoCartao.length || 5;
   const completedCount = completedMissionIds.size;
   const progressPercent = totalMain > 0 ? Math.round((completedCount / totalMain) * 100) : 0;
   const guestDisplayName =
@@ -361,7 +361,7 @@ export function SpyCardPage() {
 
           {/* Grid de Missões (2 colunas) */}
           <section className="mt-6 grid grid-cols-2 gap-3">
-            {missoesDoCartao.slice(0, 5).map((missao, idx) => {
+            {missoesDoCartao.map((missao, idx) => {
               const envio = envioByMissionId.get(String(missao.id));
               const isCompleted = Boolean(envio);
               const numberLabel = String(idx + 1).padStart(2, '0');

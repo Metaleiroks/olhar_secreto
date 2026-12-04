@@ -344,54 +344,83 @@ export async function renderCardToHighResPngBlob(
 
   // Cabeçalho do cartão
   ctx.textAlign = 'center';
-  ctx.fillStyle = theme.muted;
-  ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
-  const agentTag = `A G E N T E   N º   ${data.cartao.numero_agente}`;
-  ctx.fillText(agentTag, width / 2, 185);
+  const guestName = data.cartao.nome_convidado?.trim();
+  const agentTag = guestName
+    ? `AGENTE Nº ${data.cartao.numero_agente}  ·  ${guestName}`
+    : `A G E N T E   N º   ${data.cartao.numero_agente}`;
+
+  ctx.fillStyle = guestName ? theme.accent : theme.muted;
+  let tagFontSize = guestName ? 24 : 22;
+  ctx.font = `600 ${tagFontSize}px "Plus Jakarta Sans", sans-serif`;
+  while (ctx.measureText(agentTag).width > width - 190 && tagFontSize > 16) {
+    tagFontSize -= 1;
+    ctx.font = `600 ${tagFontSize}px "Plus Jakarta Sans", sans-serif`;
+  }
+  ctx.fillText(agentTag, width / 2, 182);
 
   // Título "Missão Secreta"
   ctx.fillStyle = theme.text;
-  ctx.font = 'italic 500 92px "Cormorant Garamond", Georgia, serif';
-  ctx.fillText('Missão Secreta', width / 2, 285);
+  ctx.font = 'italic 500 90px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText('Missão Secreta', width / 2, 278);
 
   // Nomes dos noivos e data
   ctx.fillStyle = theme.accent;
   ctx.font = '500 34px "Cormorant Garamond", Georgia, serif';
   const coupleLine = dataCasamento ? `${nomesNoivos}  ·  ${dataCasamento}` : nomesNoivos;
-  ctx.fillText(coupleLine, width / 2, 342);
+  ctx.fillText(coupleLine, width / 2, 332);
 
   // Divisor fino
   ctx.strokeStyle = theme.border;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(width / 2 - 140, 382);
-  ctx.lineTo(width / 2 + 140, 382);
+  ctx.moveTo(width / 2 - 140, 368);
+  ctx.lineTo(width / 2 + 140, 368);
   ctx.stroke();
 
   // Subtítulo convidativo
   ctx.fillStyle = theme.muted;
-  ctx.font = '400 24px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Capture estes momentos especiais sem ninguém perceber:', width / 2, 434);
+  ctx.font = '400 23px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Capture estes momentos especiais sem ninguém perceber:', width / 2, 418);
 
-  // Lista das 5 missões com coraçãozinho na frente
-  const startY = 515;
-  let currentY = startY;
+  // Lista das missões (3 a 6) com coraçãozinho na frente
+  const missionsToDraw = data.missoes;
+  const count = missionsToDraw.length;
+  const missionFontSize = count >= 6 ? 30 : count <= 4 ? 35 : 33;
+  const lineAdvance = count >= 6 ? 36 : 40;
+  const singleStep = count >= 6 ? 88 : count <= 4 ? 112 : 96;
+  const doubleStep = count >= 6 ? 112 : count <= 4 ? 140 : 124;
+
   const leftMargin = 148;
   const maxTextWidth = width - leftMargin - 120;
 
+  // Calcula altura total estimada para centralizar elegantemente entre 465 e 1165
+  ctx.font = `500 ${missionFontSize}px "Cormorant Garamond", Georgia, serif`;
+  let estimatedTotalHeight = 0;
+  for (const m of missionsToDraw) {
+    const lines = wrapTextLines(ctx, m.titulo, maxTextWidth);
+    estimatedTotalHeight += lines.length > 1 ? doubleStep : singleStep;
+  }
+  const availableTop = 480;
+  const availableBottom = 1165;
+  const verticalOffset = Math.max(
+    0,
+    Math.floor((availableBottom - availableTop - estimatedTotalHeight) / 2)
+  );
+  let currentY = availableTop + Math.min(verticalOffset, 70);
+
   ctx.textAlign = 'left';
-  for (const missao of data.missoes.slice(0, 5)) {
-    drawHeartOutline(ctx, leftMargin, currentY - 16, 22, theme.accent);
+  for (const missao of missionsToDraw) {
+    drawHeartOutline(ctx, leftMargin, currentY - 16, count >= 6 ? 20 : 22, theme.accent);
 
     ctx.fillStyle = theme.text;
-    ctx.font = '500 33px "Cormorant Garamond", Georgia, serif';
+    ctx.font = `500 ${missionFontSize}px "Cormorant Garamond", Georgia, serif`;
     const lines = wrapTextLines(ctx, missao.titulo, maxTextWidth);
 
     lines.slice(0, 2).forEach((line, lineIdx) => {
-      ctx.fillText(line, leftMargin + 42, currentY + lineIdx * 40);
+      ctx.fillText(line, leftMargin + 42, currentY + lineIdx * lineAdvance);
     });
 
-    currentY += lines.length > 1 ? 124 : 96;
+    currentY += lines.length > 1 ? doubleStep : singleStep;
   }
 
   // Área inferior com QR Code nítido
@@ -413,9 +442,9 @@ export async function renderCardToHighResPngBlob(
     img.src = qrDataUrl;
   });
 
-  const qrSize = 270;
+  const qrSize = 260;
   const qrX = width / 2 - qrSize / 2;
-  const qrY = height - 475;
+  const qrY = height - 455;
 
   // Moldura branca limpa ao redor do QR Code
   ctx.fillStyle = '#FFFFFF';
@@ -479,6 +508,9 @@ export async function downloadAllCardsPngZip(
     const num = String(item.cartao.numero_agente).padStart(3, '0');
     folder.file(`agente-${num}-${item.cartao.codigo}.png`, blob);
     onProgress?.(i + 1, cards.length);
+    if (i % 5 === 4) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
   }
 
   const out = await zip.generateAsync({ type: 'blob' });

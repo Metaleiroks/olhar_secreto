@@ -10,6 +10,9 @@ const AlbumPage = lazy(() =>
 const AdminPage = lazy(() =>
   import('./pages/AdminPage').then((m) => ({ default: m.AdminPage }))
 );
+const TelaoPage = lazy(() =>
+  import('./pages/TelaoPage').then((m) => ({ default: m.TelaoPage }))
+);
 
 function PageLoader() {
   return (
@@ -30,6 +33,7 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/m/:codigo" element={<SpyCardPage />} />
           <Route path="/album" element={<AlbumPage />} />
+          <Route path="/telao" element={<TelaoPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

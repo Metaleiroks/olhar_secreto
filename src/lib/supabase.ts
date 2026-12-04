@@ -18,7 +18,7 @@ export const BUCKET_MIDIAS = 'midias-casamento';
 
 export const DEFAULT_CONFIG: ConfiguracaoCasamento = {
   id: 1,
-  nomes_noivos: 'Noiva & Noivo',
+  nomes_noivos: 'Vitória & Luis',
   data_casamento: '2026',
   pin_admin: '1234',
   permitir_album_convidados: true,

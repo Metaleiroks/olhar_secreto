@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Monitor,
   Printer,
   ShieldAlert,
 } from 'lucide-react';
@@ -208,6 +209,15 @@ export function AdminPage() {
                 <Images className="h-3.5 w-3.5 text-olive" />
                 Ver Álbum
               </Link>
+              <Link
+                to="/telao"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-olive/35 bg-olive-soft px-3.5 py-1.5 text-xs font-semibold text-olive transition hover:bg-olive hover:text-white"
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                Modo Telão
+              </Link>
               <button
                 type="button"
                 onClick={handleLogout}
@@ -267,6 +277,7 @@ export function AdminPage() {
             cartoes={cartoes}
             cartaoMissoes={cartaoMissoes}
             missoes={missoes}
+            envios={envios}
             designStyle={designStyle}
             onChangeDesignStyle={setDesignStyle}
             onRefresh={loadAllData}
