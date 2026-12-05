@@ -4,19 +4,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        paper: '#FDF9FA',
+        paper: 'rgb(var(--rgb-bg, 253 249 250) / <alpha-value>)',
         card: '#FFFFFF',
-        hairline: '#F0E4E8',
+        hairline: 'rgb(var(--rgb-hairline, 240 228 232) / <alpha-value>)',
         olive: {
-          DEFAULT: '#B86B77',
-          hover: '#9E5561',
-          soft: '#F7E8EB',
+          DEFAULT: 'rgb(var(--rgb-primary, 184 107 119) / <alpha-value>)',
+          hover: 'rgb(var(--rgb-primary-hover, 158 85 97) / <alpha-value>)',
+          soft: 'rgb(var(--rgb-badge, 247 232 235) / <alpha-value>)',
           muted: '#C98A95',
         },
         rosebrand: {
-          DEFAULT: '#B86B77',
-          hover: '#9E5561',
-          soft: '#F7E8EB',
+          DEFAULT: 'rgb(var(--rgb-primary, 184 107 119) / <alpha-value>)',
+          hover: 'rgb(var(--rgb-primary-hover, 158 85 97) / <alpha-value>)',
+          soft: 'rgb(var(--rgb-badge, 247 232 235) / <alpha-value>)',
           muted: '#C98A95',
         },
         ink: '#2D2628',

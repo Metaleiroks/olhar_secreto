@@ -21,6 +21,7 @@ import type {
 } from '../types/database';
 import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
 import { buildEventUrl, resolveEventoAndConfig } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { computeLiveRanking, formatRelativeTimePt } from '../lib/ranking';
 import { QrCodeImage } from '../components/QrCodeImage';
 
@@ -30,6 +31,7 @@ const SLIDE_DURATION_MS = 7_000;
 export function TelaoPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [cartoes, setCartoes] = useState<Cartao[]>([]);

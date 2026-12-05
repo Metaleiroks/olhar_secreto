@@ -18,10 +18,15 @@ import type {
   Assistente,
   ConfiguracaoCasamento,
   Evento,
+  PerfilAssessoria,
   PermissionModuleKey,
   PermissoesEquipe,
 } from '../../types/database';
-import { buildEventUrl, generateRandomUniquePin } from '../../lib/eventoScope';
+import {
+  buildEventUrl,
+  generateRandomUniquePin,
+  slugifyEventName,
+} from '../../lib/eventoScope';
 import {
   deleteMediaFromBucket,
   supabase,
@@ -29,9 +34,12 @@ import {
 } from '../../lib/supabase';
 
 interface AdminAssistantsTabProps {
+  ownerId: string;
+  perfil: PerfilAssessoria | null;
   config: ConfiguracaoCasamento;
   eventos: Evento[];
   assistentes: Assistente[];
+  onPerfilSaved: (updated: PerfilAssessoria) => void;
   onConfigSaved: (updated: ConfiguracaoCasamento) => void;
   onRefresh: () => Promise<void>;
 }
@@ -56,19 +64,25 @@ const ALL_MODULES: { key: PermissionModuleKey; label: string }[] = [
 ];
 
 export function AdminAssistantsTab({
+  ownerId,
+  perfil,
   config,
   eventos,
   assistentes,
+  onPerfilSaved,
   onConfigSaved,
   onRefresh,
 }: AdminAssistantsTabProps) {
   const logoInputRef = useRef<HTMLInputElement>(null);
 
-  // Identidade visual da assessoria + PIN Master da Assessoria
+  // Marca própria da assessoria em perfis_assessoria (isolado por user_id)
   const [nomeAssessoria, setNomeAssessoria] = useState(
-    config.nome_assessoria || 'Assessoria & Cerimonial'
+    perfil?.nome_assessoria || config.nome_assessoria || 'Minha Assessoria'
   );
-  const [logoUrl, setLogoUrl] = useState(config.logo_url || '');
+  const [slugOrcamento, setSlugOrcamento] = useState(
+    perfil?.slug_orcamento || slugifyEventName(ownerId.slice(0, 8))
+  );
+  const [logoUrl, setLogoUrl] = useState(perfil?.logo_url || '');
   const [pinAssessoria, setPinAssessoria] = useState(
     config.pin_assessoria || '9999'
   );
@@ -115,19 +129,30 @@ export function AdminAssistantsTab({
         useWebWorker: true,
       });
       const ext = compressed.type === 'image/png' ? 'png' : 'jpg';
-      const newUrl = await uploadMediaToBucket(compressed, 'ASSESSORIA', ext);
+      const newUrl = await uploadMediaToBucket(
+        compressed,
+        `ASSESSORIA_${ownerId.slice(0, 8)}`,
+        ext
+      );
       if (logoUrl) {
         await deleteMediaFromBucket(logoUrl);
       }
       setLogoUrl(newUrl);
       const { data, error } = await supabase
-        .from('configuracoes_casamento')
-        .update({ logo_url: newUrl })
-        .eq('id', config.id || 1)
+        .from('perfis_assessoria')
+        .upsert(
+          {
+            user_id: ownerId,
+            nome_assessoria: nomeAssessoria.trim() || 'Minha Assessoria',
+            logo_url: newUrl,
+            slug_orcamento: slugifyEventName(slugOrcamento || ownerId.slice(0, 8)),
+          },
+          { onConflict: 'user_id' }
+        )
         .select()
         .single();
       if (error) throw error;
-      onConfigSaved(data as ConfiguracaoCasamento);
+      onPerfilSaved(data as PerfilAssessoria);
       setStatusMsg('Logo da assessoria atualizada!');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Erro ao enviar logo.');
@@ -142,13 +167,20 @@ export function AdminAssistantsTab({
     try {
       await deleteMediaFromBucket(logoUrl);
       const { data } = await supabase
-        .from('configuracoes_casamento')
-        .update({ logo_url: '' })
-        .eq('id', config.id || 1)
+        .from('perfis_assessoria')
+        .upsert(
+          {
+            user_id: ownerId,
+            nome_assessoria: nomeAssessoria.trim() || 'Minha Assessoria',
+            logo_url: '',
+            slug_orcamento: slugifyEventName(slugOrcamento || ownerId.slice(0, 8)),
+          },
+          { onConflict: 'user_id' }
+        )
         .select()
         .single();
       setLogoUrl('');
-      if (data) onConfigSaved(data as ConfiguracaoCasamento);
+      if (data) onPerfilSaved(data as PerfilAssessoria);
     } finally {
       setBusy(false);
     }
@@ -176,11 +208,26 @@ export function AdminAssistantsTab({
     setBusy(true);
     setStatusMsg('');
     try {
+      const cleanSlug = slugifyEventName(slugOrcamento || ownerId.slice(0, 8));
+      const { data: perfilData, error: perfilErr } = await supabase
+        .from('perfis_assessoria')
+        .upsert(
+          {
+            user_id: ownerId,
+            nome_assessoria: nomeAssessoria.trim() || 'Minha Assessoria',
+            logo_url: logoUrl.trim(),
+            slug_orcamento: cleanSlug,
+          },
+          { onConflict: 'user_id' }
+        )
+        .select()
+        .single();
+      if (perfilErr) throw perfilErr;
+      onPerfilSaved(perfilData as PerfilAssessoria);
+
       const { data, error } = await supabase
         .from('configuracoes_casamento')
         .update({
-          nome_assessoria: nomeAssessoria.trim(),
-          logo_url: logoUrl.trim(),
           pin_assessoria: pinAssessoria.trim(),
           pin_cerimonialista: pinCerimonialista.trim() || null,
           pin_recepcao: pinRecepcao.trim() || null,
@@ -192,7 +239,7 @@ export function AdminAssistantsTab({
         .single();
       if (error) throw error;
       onConfigSaved(data as ConfiguracaoCasamento);
-      setStatusMsg('Identidade da Assessoria, PIN Master e permissões salvos!');
+      setStatusMsg('Perfil da Assessoria (perfis_assessoria) e permissões salvos!');
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Erro ao salvar.');
     } finally {
@@ -205,6 +252,8 @@ export function AdminAssistantsTab({
     if (pinAssessoria.trim()) used.add(pinAssessoria.trim());
     for (const ev of eventos) {
       if (ev.pin_noivos?.trim()) used.add(ev.pin_noivos.trim());
+      if (ev.pin_recepcao?.trim()) used.add(ev.pin_recepcao.trim());
+      if (ev.pin_dj?.trim()) used.add(ev.pin_dj.trim());
     }
     for (const a of assistentes) {
       if (a.pin?.trim()) used.add(a.pin.trim());
@@ -219,21 +268,38 @@ export function AdminAssistantsTab({
       setStatusMsg('Informe o nome e um PIN com pelo menos 4 dígitos.');
       return;
     }
-    const usedPins = buildUsedPinSet();
-    if (usedPins.has(cleanPin)) {
-      setStatusMsg(
-        `O PIN "${cleanPin}" já está em uso por outro evento, assistente ou PIN Master. Gere um PIN único.`
-      );
-      return;
-    }
+
     setBusy(true);
     try {
+      // Valida unicidade global de PIN contra todos os eventos e assistentes no Supabase
+      const [evPinsRes, assPinsRes] = await Promise.all([
+        supabase.from('eventos').select('pin_noivos, pin_recepcao, pin_dj'),
+        supabase.from('assistentes').select('pin'),
+      ]);
+      const globalPins = buildUsedPinSet();
+      for (const row of evPinsRes.data ?? []) {
+        if (row.pin_noivos) globalPins.add(String(row.pin_noivos).trim());
+        if (row.pin_recepcao) globalPins.add(String(row.pin_recepcao).trim());
+        if (row.pin_dj) globalPins.add(String(row.pin_dj).trim());
+      }
+      for (const row of assPinsRes.data ?? []) {
+        if (row.pin) globalPins.add(String(row.pin).trim());
+      }
+
+      if (globalPins.has(cleanPin)) {
+        setStatusMsg(
+          `O PIN "${cleanPin}" já está em uso. Gere um PIN único.`
+        );
+        return;
+      }
+
       const { error } = await supabase.from('assistentes').insert({
         nome: assNome.trim(),
         cargo: assCargo.trim() || 'Assistente',
         pin: cleanPin,
         permissoes: assPerms,
         ativo: true,
+        owner_id: ownerId,
       });
       if (error) throw error;
       setAssNome('');
@@ -329,8 +395,8 @@ export function AdminAssistantsTab({
           </div>
         </div>
 
-        {/* Nome da assessoria e Logo */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {/* Nome da assessoria, Slug de Orçamento e Logo */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="micro-label block">Nome da Assessoria / Cerimonial</label>
             <input
@@ -340,6 +406,22 @@ export function AdminAssistantsTab({
               placeholder="Ex.: Atelier Vitória Eventos"
               className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm"
             />
+          </div>
+
+          <div>
+            <label className="micro-label block">Slug do Link de Orçamento</label>
+            <div className="mt-1.5 flex items-center overflow-hidden rounded-xl border border-hairline bg-paper/60">
+              <span className="border-r border-hairline bg-paper px-2.5 py-2.5 text-[11px] text-warmgray">
+                /orcamento/
+              </span>
+              <input
+                type="text"
+                value={slugOrcamento}
+                onChange={(e) => setSlugOrcamento(slugifyEventName(e.target.value))}
+                placeholder="atelier-vitoria"
+                className="w-full bg-transparent px-2.5 py-2.5 text-sm text-ink focus:outline-none"
+              />
+            </div>
           </div>
 
           <div>

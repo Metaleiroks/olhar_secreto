@@ -13,6 +13,7 @@ import type { Evento, ModeloEvento } from '../../types/database';
 import { supabase } from '../../lib/supabase';
 
 interface AdminTemplatesTabProps {
+  ownerId: string;
   modelos: ModeloEvento[];
   eventos: Evento[];
   onRefresh: () => Promise<void>;
@@ -67,6 +68,7 @@ const PRESET_TEMPLATES = [
 ];
 
 export function AdminTemplatesTab({
+  ownerId,
   modelos,
   eventos,
   onRefresh,
@@ -86,7 +88,7 @@ export function AdminTemplatesTab({
       const existing = new Set(modelos.map((m) => m.nome.trim().toLowerCase()));
       const toInsert = PRESET_TEMPLATES.filter(
         (p) => !existing.has(p.nome.toLowerCase())
-      );
+      ).map((p) => ({ ...p, owner_id: ownerId }));
       if (toInsert.length === 0) {
         setStatusMsg('Todos os modelos prontos já estão carregados!');
         return;
@@ -131,6 +133,7 @@ export function AdminTemplatesTab({
         nome: nome.trim(),
         tarefas_padrao,
         cronograma_padrao,
+        owner_id: ownerId,
       });
       if (error) throw error;
       setNome('');

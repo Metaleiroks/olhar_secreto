@@ -5,6 +5,7 @@ import { Check, Loader2, Music, Plus, ThumbsUp } from 'lucide-react';
 import type { ConfiguracaoCasamento, Evento, PedidoMusica } from '../types/database';
 import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
 import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { GuestBottomNav } from '../components/GuestBottomNav';
 import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
@@ -25,6 +26,7 @@ export function MusicaPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [songs, setSongs] = useState<PedidoMusica[]>([]);
   const [votedIds, setVotedIds] = useState<Set<string>>(readVotedIds);

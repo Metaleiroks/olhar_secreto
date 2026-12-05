@@ -5,6 +5,7 @@ import { Heart, Loader2, Sparkles, UtensilsCrossed } from 'lucide-react';
 import type { CardapioItem, ConfiguracaoCasamento, Evento } from '../types/database';
 import { DEFAULT_CONFIG, supabase } from '../lib/supabase';
 import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { GuestBottomNav } from '../components/GuestBottomNav';
 import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
@@ -42,6 +43,7 @@ export function CardapioPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [items, setItems] = useState<CardapioItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<string>('Tudo');

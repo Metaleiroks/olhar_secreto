@@ -27,6 +27,7 @@ import {
   checkEventAvailability,
   resolveEventoAndConfig,
 } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
 const RECEPCAO_AUTH_KEY = 'missao_casamento_recepcao_ok';
@@ -38,6 +39,7 @@ export function RecepcaoPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [assistentes, setAssistentes] = useState<Assistente[]>([]);
   const [convidados, setConvidados] = useState<Convidado[]>([]);

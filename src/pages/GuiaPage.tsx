@@ -18,6 +18,7 @@ import {
   supabase,
 } from '../lib/supabase';
 import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { GuestBottomNav } from '../components/GuestBottomNav';
 import { WifiCard } from '../components/WifiCard';
 import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
@@ -35,6 +36,7 @@ export function GuiaPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [items, setItems] = useState<CronogramaItem[]>([]);
   const [nowMinutes, setNowMinutes] = useState<number>(() => {

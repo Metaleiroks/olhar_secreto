@@ -19,10 +19,12 @@ import {
   EVENT_MODULE_DEFINITIONS,
   formatDateTimePt,
 } from '../../lib/eventoScope';
+import { EVENT_THEME_PRESETS, resolveEventThemeKey } from '../../lib/eventThemes';
 import { supabase } from '../../lib/supabase';
 import { EventWizardModal } from './EventWizardModal';
 
 interface AdminEventsTabProps {
+  ownerId: string;
   eventos: Evento[];
   assistentes: Assistente[];
   pinAssessoria: string;
@@ -31,6 +33,7 @@ interface AdminEventsTabProps {
 }
 
 export function AdminEventsTab({
+  ownerId,
   eventos,
   assistentes,
   pinAssessoria,
@@ -88,6 +91,7 @@ export function AdminEventsTab({
       {wizardOpen && (
         <EventWizardModal
           isOpen={wizardOpen}
+          ownerId={ownerId}
           editingEvento={editingEvento}
           existingEventos={eventos}
           assistentes={assistentes}
@@ -178,6 +182,7 @@ export function AdminEventsTab({
               (m) => ev.modulos_ativos[m.key]
             );
             const publicUrl = buildEventUrl(ev.slug, '');
+            const evTheme = EVENT_THEME_PRESETS[resolveEventThemeKey(ev.tema_cor)];
 
             return (
               <article
@@ -193,6 +198,13 @@ export function AdminEventsTab({
                         </span>
                         <span className="rounded-full border border-hairline bg-paper px-2.5 py-0.5 text-[10px] font-medium text-warmgray">
                           {ev.status}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-hairline bg-paper px-2 py-0.5 text-[10px] font-medium text-warmgray">
+                          <span
+                            style={{ backgroundColor: evTheme.primary }}
+                            className="h-2.5 w-2.5 rounded-full"
+                          />
+                          {evTheme.label}
                         </span>
                       </div>
                       <h3 className="font-editorial mt-2 text-3xl font-medium italic text-ink">

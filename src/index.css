@@ -2,9 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --color-primary: #b86b77;
+  --color-primary-hover: #9e5561;
+  --color-bg: #fdf9fa;
+  --color-badge: #f7e8eb;
+  --color-hairline: #f0e4e8;
+  --rgb-primary: 184 107 119;
+  --rgb-primary-hover: 158 85 97;
+  --rgb-bg: 253 249 250;
+  --rgb-badge: 247 232 235;
+  --rgb-hairline: 240 228 232;
+}
+
 @layer base {
   html {
-    background-color: #fdf9fa;
+    background-color: var(--color-bg);
     color: #2d2628;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
@@ -12,9 +25,9 @@
 
   body {
     min-height: 100dvh;
-    background-color: #fdf9fa;
+    background-color: var(--color-bg);
     background-image: radial-gradient(
-      rgba(184, 107, 119, 0.045) 0.75px,
+      rgb(var(--rgb-primary) / 0.05) 0.75px,
       transparent 0.75px
     );
     background-size: 24px 24px;

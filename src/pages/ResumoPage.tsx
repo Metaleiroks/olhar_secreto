@@ -40,6 +40,7 @@ import {
   checkEventAvailability,
   resolveEventoAndConfig,
 } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { computeLiveRanking } from '../lib/ranking';
 import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
@@ -47,6 +48,7 @@ export function ResumoPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [cartoes, setCartoes] = useState<Cartao[]>([]);

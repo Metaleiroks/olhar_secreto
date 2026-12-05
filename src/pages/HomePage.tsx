@@ -27,6 +27,7 @@ import {
   DEFAULT_MODULOS_ATIVOS,
   resolveEventoAndConfig,
 } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { WifiCard } from '../components/WifiCard';
 import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
@@ -35,6 +36,7 @@ export function HomePage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [codigo, setCodigo] = useState('');
   const [checking, setChecking] = useState(false);

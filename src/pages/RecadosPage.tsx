@@ -19,6 +19,7 @@ import {
   uploadMediaToBucket,
 } from '../lib/supabase';
 import { checkEventAvailability, resolveEventoAndConfig } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { GuestBottomNav } from '../components/GuestBottomNav';
 import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
 
@@ -48,6 +49,7 @@ export function RecadosPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [nomeConvidado, setNomeConvidado] = useState('');
   const [mensagem, setMensagem] = useState('');

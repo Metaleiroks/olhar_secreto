@@ -27,8 +27,10 @@ import type {
   Missao,
   PagamentoParcela,
   RankingAgente,
+  TemaCorKey,
 } from '../../types/database';
 import { normalizeEvento } from '../../lib/eventoScope';
+import { EVENT_THEME_LIST, resolveEventThemeKey } from '../../lib/eventThemes';
 import { formatCurrencyBRL, supabase } from '../../lib/supabase';
 
 type ReportKind = 'convidados' | 'cronograma' | 'financeiro';
@@ -70,6 +72,9 @@ export function AdminOverviewTab({
 }: AdminOverviewTabProps) {
   const [nomesNoivos, setNomesNoivos] = useState(config.nomes_noivos);
   const [dataCasamento, setDataCasamento] = useState(config.data_casamento);
+  const [temaCor, setTemaCor] = useState<TemaCorKey>(() =>
+    resolveEventThemeKey(evento.tema_cor)
+  );
   const [wifiNome, setWifiNome] = useState(config.wifi_nome || '');
   const [wifiSenha, setWifiSenha] = useState(config.wifi_senha || '');
   const [permitirAlbum, setPermitirAlbum] = useState(config.permitir_album_convidados);
@@ -168,6 +173,7 @@ export function AdminOverviewTab({
         .update({
           nomes_noivos: cleanNames,
           data_evento: dataCasamento.trim(),
+          tema_cor: temaCor,
         })
         .eq('id', evento.id)
         .select()
@@ -499,6 +505,40 @@ export function AdminOverviewTab({
                       Editar Módulos, PINs &amp; Validade
                     </button>
                   )}
+                </div>
+
+                {/* Paleta / Tema do Evento */}
+                <div className="sm:col-span-2">
+                  <p className="micro-label mb-2">TEMA / PALETA DO EVENTO</p>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {EVENT_THEME_LIST.map((preset) => {
+                      const active = temaCor === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setTemaCor(preset.id)}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition ${
+                            active
+                              ? 'border-olive bg-olive-soft/45 font-semibold text-ink'
+                              : 'border-hairline bg-paper/50 text-warmgray hover:bg-white'
+                          }`}
+                        >
+                          <span className="truncate">{preset.label}</span>
+                          <span className="flex shrink-0 items-center gap-1">
+                            <span
+                              style={{ backgroundColor: preset.primary }}
+                              className="h-3 w-3 rounded-full"
+                            />
+                            <span
+                              style={{ backgroundColor: preset.badge }}
+                              className="h-3 w-3 rounded-full border border-black/10"
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

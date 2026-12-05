@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Check, Heart, Loader2, Send } from 'lucide-react';
-import type { ConfiguracaoCasamento } from '../types/database';
-import { DEFAULT_CONFIG, fetchWeddingConfig, supabase } from '../lib/supabase';
+import type { PerfilAssessoria } from '../types/database';
+import { useEventTheme } from '../lib/eventThemes';
+import { supabase } from '../lib/supabase';
 
 const EVENT_TYPES = [
   'Casamento',
@@ -15,7 +16,9 @@ const EVENT_TYPES = [
 ];
 
 export function OrcamentoPage() {
-  const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
+  useEventTheme('rosa');
+  const { slugAssessoria } = useParams<{ slugAssessoria?: string }>();
+  const [perfil, setPerfil] = useState<PerfilAssessoria | null>(null);
   const [nomeCliente, setNomeCliente] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
@@ -30,8 +33,20 @@ export function OrcamentoPage() {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    fetchWeddingConfig().then(setConfig).catch(console.error);
-  }, []);
+    async function loadPerfil() {
+      let query = supabase.from('perfis_assessoria').select('*');
+      if (slugAssessoria?.trim()) {
+        query = query.ilike('slug_orcamento', slugAssessoria.trim());
+      } else {
+        query = query.order('criado_em', { ascending: true });
+      }
+      const { data } = await query.limit(1).maybeSingle();
+      if (data) {
+        setPerfil(data as PerfilAssessoria);
+      }
+    }
+    loadPerfil().catch(console.error);
+  }, [slugAssessoria]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -53,6 +68,7 @@ export function OrcamentoPage() {
         orcamento_estimado: Number(orcamentoEstimado) || 0,
         etapa: 'novo',
         observacoes: observacoes.trim(),
+        owner_id: perfil?.user_id ?? null,
       });
       if (error) throw new Error(error.message);
       setSubmitted(true);
@@ -82,10 +98,10 @@ export function OrcamentoPage() {
           className="mt-5 rounded-3xl border border-hairline bg-card p-6 shadow-editorial sm:p-8"
         >
           <div className="text-center">
-            {config.logo_url ? (
+            {perfil?.logo_url ? (
               <img
-                src={config.logo_url}
-                alt={config.nome_assessoria || 'Assessoria'}
+                src={perfil.logo_url}
+                alt={perfil.nome_assessoria || 'Assessoria'}
                 className="mx-auto mb-3 h-14 w-auto object-contain"
               />
             ) : (
@@ -95,7 +111,7 @@ export function OrcamentoPage() {
             )}
 
             <p className="micro-label">
-              {config.nome_assessoria || 'ASSESSORIA & CERIMONIAL'}
+              {perfil?.nome_assessoria || 'ASSESSORIA & CERIMONIAL'}
             </p>
             <h1 className="font-editorial mt-2 text-4xl font-medium italic text-ink">
               Solicite seu Orçamento
@@ -141,14 +157,14 @@ export function OrcamentoPage() {
                   required
                   value={nomeCliente}
                   onChange={(e) => setNomeCliente(e.target.value)}
-                  placeholder="Ex.: Mariana & João"
+                  placeholder="Ex.: Ana & Pedro"
                   className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="micro-label block">WhatsApp</label>
+                  <label className="micro-label block">WhatsApp *</label>
                   <input
                     type="tel"
                     required
@@ -159,24 +175,24 @@ export function OrcamentoPage() {
                   />
                 </div>
                 <div>
-                  <label className="micro-label block">E-mail (opcional)</label>
+                  <label className="micro-label block">E-mail</label>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="contato@email.com"
+                    placeholder="seu@email.com"
                     className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
                 <div>
                   <label className="micro-label block">Tipo de Evento</label>
                   <select
                     value={tipoEvento}
                     onChange={(e) => setTipoEvento(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
                   >
                     {EVENT_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -192,54 +208,54 @@ export function OrcamentoPage() {
                     type="text"
                     value={dataPrevista}
                     onChange={(e) => setDataPrevista(e.target.value)}
-                    placeholder="Ex.: Outubro de 2027"
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                    placeholder="Novembro/2027"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
                   />
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="micro-label block">Qtd. de Convidados</label>
+                  <label className="micro-label block">Convidados Est.</label>
                   <input
                     type="number"
                     min={10}
+                    max={2000}
                     value={qtdConvidados}
                     onChange={(e) => setQtdConvidados(Number(e.target.value))}
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="micro-label block">
-                    Investimento Estimado (R$)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="500"
-                    value={orcamentoEstimado}
-                    onChange={(e) => setOrcamentoEstimado(e.target.value)}
-                    placeholder="Opcional"
-                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                    className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
                 <label className="micro-label block">
-                  Conte-nos sobre o evento (opcional)
+                  Investimento Estimado (R$ - opcional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={orcamentoEstimado}
+                  onChange={(e) => setOrcamentoEstimado(e.target.value)}
+                  placeholder="Ex.: 80000"
+                  className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 px-3.5 py-2.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="micro-label block">
+                  Conte mais sobre o evento
                 </label>
                 <textarea
                   rows={3}
                   value={observacoes}
                   onChange={(e) => setObservacoes(e.target.value)}
-                  placeholder="Local desejado, estilo da festa, assessoria completa ou do dia..."
-                  className="mt-1.5 w-full rounded-2xl border border-hairline bg-paper/60 p-3.5 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  placeholder="Local desejado, estilo, prioridades..."
+                  className="mt-1.5 w-full rounded-xl border border-hairline bg-paper/60 p-3 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
                 />
               </div>
 
               {errorMsg && (
-                <p className="rounded-xl bg-red-50 px-3.5 py-2 text-xs text-red-700">
+                <p className="rounded-xl bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700">
                   {errorMsg}
                 </p>
               )}
@@ -254,7 +270,7 @@ export function OrcamentoPage() {
                 ) : (
                   <Send className="h-4 w-4" />
                 )}
-                Enviar Pedido de Orçamento
+                Solicitar Orçamento Grátis
               </button>
             </form>
           )}

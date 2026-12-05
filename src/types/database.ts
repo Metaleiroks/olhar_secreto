@@ -29,6 +29,22 @@ export interface PermissoesEquipe {
   dj?: PermissionModuleKey[];
 }
 
+export type TemaCorKey =
+  | 'rosa'
+  | 'oliva'
+  | 'azul'
+  | 'terracota'
+  | 'dourado'
+  | 'marsala';
+
+export interface PerfilAssessoria {
+  user_id: string;
+  nome_assessoria: string;
+  logo_url: string;
+  slug_orcamento?: string | null;
+  criado_em?: string;
+}
+
 export type ModulosAtivosKey =
   | 'missoes_album'
   | 'convidados_mesas'
@@ -66,6 +82,8 @@ export interface Evento {
   pin_recepcao?: string | null;
   pin_dj?: string | null;
   modulos_ativos: ModulosAtivos;
+  tema_cor?: TemaCorKey | string | null;
+  owner_id?: string | null;
   criado_em?: string;
   ativo_inicio?: string | null;
   ativo_fim?: string | null;
@@ -315,6 +333,7 @@ export interface LeadOrcamento {
   orcamento_estimado: number;
   etapa: LeadEtapa | string;
   observacoes: string;
+  owner_id?: string | null;
   criado_em?: string;
 }
 
@@ -360,6 +379,7 @@ export interface ModeloEvento {
   nome: string;
   tarefas_padrao: (string | ModeloEventoTarefa)[];
   cronograma_padrao: ModeloEventoCronograma[];
+  owner_id?: string | null;
   criado_em?: string;
 }
 
@@ -370,6 +390,7 @@ export interface Assistente {
   pin: string;
   permissoes: PermissionModuleKey[];
   ativo: boolean;
+  owner_id?: string | null;
 }
 
 export type AdminRole =

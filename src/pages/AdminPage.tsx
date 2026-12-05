@@ -56,6 +56,7 @@ import type {
   ModulosAtivosKey,
   PagamentoParcela,
   PedidoMusica,
+  PerfilAssessoria,
   PermissionModuleKey,
   QuizPergunta,
   QuizResposta,
@@ -66,7 +67,9 @@ import {
   buildEventUrl,
   mergeConfigWithEvento,
   normalizeEvento,
+  slugifyEventName,
 } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { computeLiveRanking } from '../lib/ranking';
 import { AdminEventsTab } from '../components/admin/AdminEventsTab';
 import { EventWizardModal } from '../components/admin/EventWizardModal';
@@ -102,13 +105,14 @@ type EventAdminTab =
   | 'contrato'
   | 'equipe_dia';
 
-type LoginModeTab = 'assessoria' | 'pin';
+type LoginModeTab = 'assessoria' | 'assistente';
 
 interface EventSidebarItem {
   id: EventAdminTab;
   permKey: PermissionModuleKey;
   moduleFlag?: ModulosAtivosKey;
   alternateModuleFlag?: ModulosAtivosKey;
+  assessoriaOnly?: boolean;
   label: string;
   icon: typeof LayoutDashboard;
 }
@@ -142,7 +146,7 @@ const EVENT_SIDEBAR_GROUPS: EventSidebarGroup[] = [
     title: 'Gestão & Operação do Dia',
     items: [
       { id: 'financeiro', permKey: 'financeiro', moduleFlag: 'financeiro_contrato', label: 'Fornecedores & Financeiro', icon: CreditCard },
-      { id: 'contrato', permKey: 'contrato', moduleFlag: 'financeiro_contrato', label: 'Contrato & Tarefas', icon: FileText },
+      { id: 'contrato', permKey: 'contrato', assessoriaOnly: true, label: 'Contrato & Tarefas', icon: FileText },
       { id: 'equipe_dia', permKey: 'equipe_dia', moduleFlag: 'equipe_dia', label: 'Equipe do Dia', icon: UserCheck },
     ],
   },
@@ -162,6 +166,7 @@ const OFFICE_ITEMS: {
 ];
 
 const ADMIN_ROLE_KEY = 'missao_casamento_admin_role';
+const ADMIN_OWNER_ID_KEY = 'missao_casamento_admin_owner_id';
 const ADMIN_ASSISTANT_ID_KEY = 'missao_casamento_assistant_id';
 const ADMIN_SELECTED_EVENT_KEY = 'missao_casamento_selected_evento_id';
 
@@ -172,6 +177,12 @@ function translateAuthError(message: string): string {
   }
   if (lower.includes('email not confirmed')) {
     return 'Confirme seu e-mail no Supabase antes de fazer login.';
+  }
+  if (lower.includes('already registered')) {
+    return 'Este e-mail já possui conta cadastrada. Faça login.';
+  }
+  if (lower.includes('password should be at least')) {
+    return 'A senha deve ter pelo menos 6 caracteres.';
   }
   if (lower.includes('too many requests')) {
     return 'Muitas tentativas seguidas. Aguarde um instante e tente novamente.';
@@ -184,6 +195,7 @@ export function AdminPage() {
   const [eventLoading, setEventLoading] = useState(false);
 
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
+  const [perfil, setPerfil] = useState<PerfilAssessoria | null>(null);
   const [eventos, setEventos] = useState<Evento[]>([]);
   const [assistentes, setAssistentes] = useState<Assistente[]>([]);
   const [leads, setLeads] = useState<LeadOrcamento[]>([]);
@@ -198,6 +210,9 @@ export function AdminPage() {
       ? saved
       : null;
   });
+  const [ownerId, setOwnerId] = useState<string | null>(() =>
+    sessionStorage.getItem(ADMIN_OWNER_ID_KEY)
+  );
   const [assistantId, setAssistantId] = useState<string | null>(() =>
     sessionStorage.getItem(ADMIN_ASSISTANT_ID_KEY)
   );
@@ -206,18 +221,21 @@ export function AdminPage() {
   );
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
 
-  // Estados da tela de Login (2 abas)
+  // Estados de Login
   const [loginTab, setLoginTab] = useState<LoginModeTab>('assessoria');
+  const [isSignUpMode, setIsSignUpMode] = useState(false);
+  const [nomeAssessoriaInput, setNomeAssessoriaInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authSuccessMsg, setAuthSuccessMsg] = useState('');
 
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
-  // Navegação e Modais
+  // Navegação & Modais
   const [officeTab, setOfficeTab] = useState<OfficeTab>('eventos');
   const [eventTab, setEventTab] = useState<EventAdminTab>('overview');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -243,51 +261,161 @@ export function AdminPage() {
   const [pagamentos, setPagamentos] = useState<PagamentoParcela[]>([]);
   const [equipeDia, setEquipeDia] = useState<EquipeDiaMembro[]>([]);
 
-  // Carrega dados globais do escritório / autenticação
-  const loadOfficeData = useCallback(async () => {
+  // Garante linha inicial em perfis_assessoria para um ownerId
+  const ensureAssessoriaPerfil = useCallback(
+    async (
+      uid: string,
+      emailHint?: string,
+      preferredName?: string
+    ): Promise<PerfilAssessoria | null> => {
+      if (!uid) return null;
+      const { data: existing } = await supabase
+        .from('perfis_assessoria')
+        .select('*')
+        .eq('user_id', uid)
+        .limit(1)
+        .maybeSingle();
+
+      if (existing) {
+        return existing as PerfilAssessoria;
+      }
+
+      const defaultName =
+        preferredName?.trim() ||
+        (emailHint ? `Assessoria ${emailHint.split('@')[0]}` : 'Minha Assessoria');
+      const { data: created } = await supabase
+        .from('perfis_assessoria')
+        .upsert(
+          {
+            user_id: uid,
+            nome_assessoria: defaultName,
+            logo_url: '',
+            slug_orcamento: slugifyEventName(
+              emailHint?.split('@')[0] || uid.slice(0, 8)
+            ),
+          },
+          { onConflict: 'user_id' }
+        )
+        .select()
+        .maybeSingle();
+
+      return (created as PerfilAssessoria | null) ?? null;
+    },
+    []
+  );
+
+  // Carregamento SaaS estritamente isolado por owner_id (ou por evento_id para Noivos)
+  const loadScopeContext = useCallback(async () => {
     try {
-      const [
-        cfg,
-        evRes,
-        assRes,
-        leadsRes,
-        modRes,
-        missoesRes,
-        sessionRes,
-      ] = await Promise.all([
+      const [cfg, missoesRes, sessionRes] = await Promise.all([
         fetchWeddingConfig(),
-        supabase.from('eventos').select('*').order('criado_em', { ascending: true }),
-        supabase.from('assistentes').select('*').order('nome', { ascending: true }),
-        supabase.from('leads_orcamento').select('*').order('criado_em', { ascending: false }),
-        supabase.from('modelos_evento').select('*').order('criado_em', { ascending: false }),
         supabase.from('missoes').select('*').order('criado_em', { ascending: false }),
         supabase.auth.getSession(),
       ]);
 
       setConfig(cfg);
-      const parsedEventos = ((evRes.data ?? []) as Record<string, unknown>[]).map(
-        normalizeEvento
-      );
-      setEventos(parsedEventos);
-      setAssistentes((assRes.data ?? []) as Assistente[]);
-      setLeads((leadsRes.data ?? []) as LeadOrcamento[]);
-      setModelos((modRes.data ?? []) as ModeloEvento[]);
       setMissoes((missoesRes.data ?? []) as Missao[]);
 
+      const savedRole = sessionStorage.getItem(ADMIN_ROLE_KEY) as AdminRole | null;
+      const savedOwnerId = sessionStorage.getItem(ADMIN_OWNER_ID_KEY);
+      const savedSelectedEventId = sessionStorage.getItem(ADMIN_SELECTED_EVENT_KEY);
       const sessionUser = sessionRes.data?.session?.user ?? null;
+
+      // Caso 1: Modo Noivos (entrou por /noivos com PIN exclusivo do evento)
+      if (savedRole === 'noivos' && savedSelectedEventId) {
+        const { data: evRow } = await supabase
+          .from('eventos')
+          .select('*')
+          .eq('id', savedSelectedEventId)
+          .limit(1)
+          .maybeSingle();
+
+        if (evRow) {
+          const parsedEv = normalizeEvento(evRow as Record<string, unknown>);
+          setEventos([parsedEv]);
+          setRole('noivos');
+          setSelectedEventoId(parsedEv.id);
+          setOwnerId(parsedEv.owner_id ?? null);
+          setPerfil(null);
+          setLeads([]);
+          setModelos([]);
+          setAssistentes([]);
+          return;
+        }
+      }
+
+      // Caso 2: Assessoria autenticada com Supabase Auth (owner_id = session.user.id)
+      const activeAssessorOwnerId =
+        sessionUser?.id || (savedRole !== 'noivos' ? savedOwnerId : null);
+
       if (sessionUser) {
         setAuthUserEmail(sessionUser.email || null);
         sessionStorage.setItem(ADMIN_ROLE_KEY, 'cerimonialista');
+        sessionStorage.setItem(ADMIN_OWNER_ID_KEY, sessionUser.id);
         setRole('cerimonialista');
+        setOwnerId(sessionUser.id);
       }
+
+      if (activeAssessorOwnerId) {
+        const [perfilRes, evRes, leadsRes, modRes, assRes] = await Promise.all([
+          supabase
+            .from('perfis_assessoria')
+            .select('*')
+            .eq('user_id', activeAssessorOwnerId)
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from('eventos')
+            .select('*')
+            .eq('owner_id', activeAssessorOwnerId)
+            .order('criado_em', { ascending: true }),
+          supabase
+            .from('leads_orcamento')
+            .select('*')
+            .eq('owner_id', activeAssessorOwnerId)
+            .order('criado_em', { ascending: false }),
+          supabase
+            .from('modelos_evento')
+            .select('*')
+            .eq('owner_id', activeAssessorOwnerId)
+            .order('criado_em', { ascending: false }),
+          supabase
+            .from('assistentes')
+            .select('*')
+            .eq('owner_id', activeAssessorOwnerId)
+            .order('nome', { ascending: true }),
+        ]);
+
+        const resolvedPerfil = perfilRes.data
+          ? (perfilRes.data as PerfilAssessoria)
+          : sessionUser
+            ? await ensureAssessoriaPerfil(sessionUser.id, sessionUser.email)
+            : null;
+
+        setPerfil(resolvedPerfil);
+        setEventos(
+          ((evRes.data ?? []) as Record<string, unknown>[]).map(normalizeEvento)
+        );
+        setLeads((leadsRes.data ?? []) as LeadOrcamento[]);
+        setModelos((modRes.data ?? []) as ModeloEvento[]);
+        setAssistentes((assRes.data ?? []) as Assistente[]);
+        return;
+      }
+
+      // Não logado: limpa listas multi-tenant
+      setPerfil(null);
+      setEventos([]);
+      setLeads([]);
+      setModelos([]);
+      setAssistentes([]);
     } catch (err) {
-      console.error('Erro ao carregar dados do painel:', err);
+      console.error('Erro ao carregar painel:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [ensureAssessoriaPerfil]);
 
-  // Carrega APENAS os dados do evento selecionado usando filtro evento_id
+  // Carrega APENAS os dados do evento aberto usando filtro evento_id
   const loadSelectedEventData = useCallback(async (eventoId: string) => {
     if (!eventoId) return;
     setEventLoading(true);
@@ -431,18 +559,16 @@ export function AdminPage() {
   }, []);
 
   useEffect(() => {
-    loadOfficeData();
+    loadScopeContext();
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        setAuthUserEmail(session.user.email || null);
-        sessionStorage.setItem(ADMIN_ROLE_KEY, 'cerimonialista');
-        setRole('cerimonialista');
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setAuthUserEmail(null);
       }
     });
     return () => subscription.unsubscribe();
-  }, [loadOfficeData]);
+  }, [loadScopeContext]);
 
   const selectedEvento = useMemo(
     () =>
@@ -452,25 +578,27 @@ export function AdminPage() {
     [eventos, selectedEventoId]
   );
 
-  // Carrega automaticamente dados isolados quando um evento está selecionado
+  // Aplica tema de cores dinâmico do evento aberto (ou Rosa Editorial no escritório)
+  const inEventWorkspace = Boolean(selectedEvento);
+  useEventTheme(inEventWorkspace && selectedEvento ? selectedEvento.tema_cor : 'rosa');
+
   useEffect(() => {
     if (selectedEvento?.id) {
       loadSelectedEventData(selectedEvento.id);
     }
   }, [selectedEvento?.id, loadSelectedEventData]);
 
-  // Config mesclada com o evento aberto para componentes legados
   const activeEventConfig = useMemo(
     () => mergeConfigWithEvento(config, selectedEvento),
     [config, selectedEvento]
   );
 
   const refreshActiveScope = useCallback(async () => {
-    await loadOfficeData();
+    await loadScopeContext();
     if (selectedEvento?.id) {
       await loadSelectedEventData(selectedEvento.id);
     }
-  }, [loadOfficeData, loadSelectedEventData, selectedEvento?.id]);
+  }, [loadScopeContext, loadSelectedEventData, selectedEvento?.id]);
 
   const ranking = useMemo(
     () => computeLiveRanking(cartoes, envios, quizRespostas),
@@ -485,36 +613,71 @@ export function AdminPage() {
     [role, assistantId, assistentes]
   );
 
-  async function handleEmailLogin(e: FormEvent) {
+  async function handleEmailAuth(e: FormEvent) {
     e.preventDefault();
     const email = emailInput.trim();
     const password = passwordInput;
     if (!email || !password) {
-      setAuthError('Preencha e-mail e senha para entrar.');
+      setAuthError('Preencha e-mail e senha para continuar.');
       return;
     }
 
     setAuthError('');
+    setAuthSuccessMsg('');
     setAuthLoading(true);
     try {
+      if (isSignUpMode) {
+        const { data, error } = await supabase.auth.signUp({ email, password });
+        if (error) {
+          setAuthError(translateAuthError(error.message));
+          return;
+        }
+        if (data.user && data.session) {
+          await ensureAssessoriaPerfil(
+            data.user.id,
+            email,
+            nomeAssessoriaInput.trim()
+          );
+          sessionStorage.setItem(ADMIN_ROLE_KEY, 'cerimonialista');
+          sessionStorage.setItem(ADMIN_OWNER_ID_KEY, data.user.id);
+          sessionStorage.removeItem(ADMIN_ASSISTANT_ID_KEY);
+          sessionStorage.removeItem(ADMIN_SELECTED_EVENT_KEY);
+          setAuthUserEmail(data.user.email || email);
+          setRole('cerimonialista');
+          setOwnerId(data.user.id);
+          setSelectedEventoId(null);
+          setOfficeTab('eventos');
+          await loadScopeContext();
+        } else {
+          setAuthSuccessMsg(
+            'Conta criada! Verifique seu e-mail para confirmar e depois faça login.'
+          );
+          setIsSignUpMode(false);
+        }
+        return;
+      }
+
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
-      if (error) {
-        setAuthError(translateAuthError(error.message));
+      if (error || !data.user) {
+        setAuthError(translateAuthError(error?.message || 'Erro de login.'));
         return;
       }
 
-      setAuthUserEmail(data.user?.email || email);
       sessionStorage.setItem(ADMIN_ROLE_KEY, 'cerimonialista');
+      sessionStorage.setItem(ADMIN_OWNER_ID_KEY, data.user.id);
       sessionStorage.removeItem(ADMIN_ASSISTANT_ID_KEY);
       sessionStorage.removeItem(ADMIN_SELECTED_EVENT_KEY);
+      setAuthUserEmail(data.user.email || email);
       setRole('cerimonialista');
+      setOwnerId(data.user.id);
       setAssistantId(null);
       setSelectedEventoId(null);
       setOfficeTab('eventos');
       setPasswordInput('');
+      await loadScopeContext();
     } catch (err) {
       setAuthError(
         err instanceof Error ? translateAuthError(err.message) : 'Erro ao autenticar.'
@@ -524,74 +687,59 @@ export function AdminPage() {
     }
   }
 
-  function handlePinSubmit(e: FormEvent) {
+  async function handleAssistantPinLogin(e: FormEvent) {
     e.preventDefault();
     const entered = pinInput.trim();
     if (!entered) return;
+    setPinError('');
 
-    // 1. PIN Master da Assessoria (configuracoes_casamento.pin_assessoria, padrão 9999)
-    const masterAssessoriaPin = (config.pin_assessoria || '9999').trim();
-    if (entered === masterAssessoriaPin) {
-      sessionStorage.setItem(ADMIN_ROLE_KEY, 'cerimonialista');
-      sessionStorage.removeItem(ADMIN_ASSISTANT_ID_KEY);
-      sessionStorage.removeItem(ADMIN_SELECTED_EVENT_KEY);
-      setRole('cerimonialista');
-      setAssistantId(null);
-      setSelectedEventoId(null);
-      setOfficeTab('eventos');
-      setPinError('');
-      setPinInput('');
+    const { data } = await supabase
+      .from('assistentes')
+      .select('*')
+      .eq('ativo', true)
+      .eq('pin', entered)
+      .limit(1)
+      .maybeSingle();
+
+    if (!data) {
+      setPinError(
+        'PIN de assistente não encontrado. Caso seja noivo(a), utilize o Portal dos Noivos.'
+      );
       return;
     }
 
-    // 2. PIN de Assistente individual
-    const matchedAssistant = assistentes.find(
-      (a) => a.ativo && a.pin.trim() === entered
-    );
-    if (matchedAssistant) {
-      sessionStorage.setItem(ADMIN_ROLE_KEY, 'assistente');
-      sessionStorage.setItem(ADMIN_ASSISTANT_ID_KEY, matchedAssistant.id);
-      sessionStorage.removeItem(ADMIN_SELECTED_EVENT_KEY);
-      setRole('assistente');
-      setAssistantId(matchedAssistant.id);
-      setSelectedEventoId(null);
-      setOfficeTab('eventos');
-      setPinError('');
-      setPinInput('');
-      return;
-    }
+    const matchedAssistant = data as Assistente;
+    const bossOwnerId = matchedAssistant.owner_id || null;
+    sessionStorage.setItem(ADMIN_ROLE_KEY, 'assistente');
+    sessionStorage.setItem(ADMIN_ASSISTANT_ID_KEY, matchedAssistant.id);
+    if (bossOwnerId) sessionStorage.setItem(ADMIN_OWNER_ID_KEY, bossOwnerId);
+    sessionStorage.removeItem(ADMIN_SELECTED_EVENT_KEY);
 
-    // 3. PIN exclusivo dos Noivos (busca em eventos.pin_noivos)
-    const matchedEvent = eventos.find(
-      (ev) => ev.pin_noivos?.trim() === entered
-    );
-    if (matchedEvent) {
-      sessionStorage.setItem(ADMIN_ROLE_KEY, 'noivos');
-      sessionStorage.removeItem(ADMIN_ASSISTANT_ID_KEY);
-      sessionStorage.setItem(ADMIN_SELECTED_EVENT_KEY, matchedEvent.id);
-      setRole('noivos');
-      setAssistantId(null);
-      setSelectedEventoId(matchedEvent.id);
-      setEventTab('overview');
-      setPinError('');
-      setPinInput('');
-      return;
-    }
-
-    setPinError('PIN não reconhecido. Confira o código dos Noivos, Assistente ou Assessoria.');
+    setRole('assistente');
+    setAssistantId(matchedAssistant.id);
+    setOwnerId(bossOwnerId);
+    setSelectedEventoId(null);
+    setOfficeTab('eventos');
+    setPinInput('');
+    await loadScopeContext();
   }
 
   async function handleLogout() {
-    if (authUserEmail) {
-      await supabase.auth.signOut().catch(console.error);
-    }
+    await supabase.auth.signOut().catch(console.error);
     sessionStorage.removeItem(ADMIN_ROLE_KEY);
+    sessionStorage.removeItem(ADMIN_OWNER_ID_KEY);
     sessionStorage.removeItem(ADMIN_ASSISTANT_ID_KEY);
     sessionStorage.removeItem(ADMIN_SELECTED_EVENT_KEY);
     setAuthUserEmail(null);
     setRole(null);
+    setOwnerId(null);
     setAssistantId(null);
     setSelectedEventoId(null);
+    setPerfil(null);
+    setEventos([]);
+    setLeads([]);
+    setModelos([]);
+    setAssistentes([]);
     setOfficeTab('eventos');
     setEventTab('overview');
   }
@@ -611,7 +759,6 @@ export function AdminPage() {
 
   const isAssessoriaMode = role === 'cerimonialista' || role === 'assistente';
 
-  // Permissões de assistente no escritório e dentro dos eventos
   const assistantPermissions: PermissionModuleKey[] = useMemo(() => {
     if (role !== 'assistente') return [];
     return currentAssistant?.permissoes ?? [];
@@ -634,7 +781,10 @@ export function AdminPage() {
     return EVENT_SIDEBAR_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter((item) => {
-        // Verifica módulo contratado para o evento
+        // Contrato & Tarefas é EXCLUSIVO da Assessoria / Cerimonialista (nunca para Noivos!)
+        if (item.assessoriaOnly && role === 'noivos') {
+          return false;
+        }
         if (item.moduleFlag) {
           const primaryOn = flags[item.moduleFlag];
           const altOn = item.alternateModuleFlag
@@ -642,7 +792,6 @@ export function AdminPage() {
             : false;
           if (!primaryOn && !altOn) return false;
         }
-        // Assistente respeita permissões individuais
         if (role === 'assistente') {
           return assistantPermissions.includes(item.permKey);
         }
@@ -667,13 +816,13 @@ export function AdminPage() {
       <div className="flex min-h-[100dvh] flex-col items-center justify-center px-6 text-center">
         <Loader2 className="h-7 w-7 animate-spin text-olive" />
         <p className="font-editorial mt-3 text-xl italic text-warmgray">
-          Carregando painel administrativo...
+          Carregando painel...
         </p>
       </div>
     );
   }
 
-  // TELA DE LOGIN COM 2 ABAS (E-MAIL/SENHA ASSESSORIA + PIN NOIVOS/ASSISTENTE)
+  // TELA DE LOGIN DA ÁREA DA CERIMONIALISTA (/admin)
   if (!role) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center px-5 py-10">
@@ -683,28 +832,17 @@ export function AdminPage() {
           className="w-full max-w-md rounded-3xl border border-hairline bg-card p-7 shadow-editorial sm:p-8"
         >
           <div className="text-center">
-            {config.logo_url ? (
-              <img
-                src={config.logo_url}
-                alt={config.nome_assessoria || 'Assessoria'}
-                className="mx-auto mb-4 h-16 w-auto object-contain"
-              />
-            ) : (
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-olive-soft text-olive">
-                <Lock className="h-5 w-5" />
-              </div>
-            )}
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-olive-soft text-olive">
+              <Lock className="h-5 w-5" />
+            </div>
 
-            <p className="micro-label">
-              {config.nome_assessoria || 'ASSESSORIA & CERIMONIAL'}
-            </p>
+            <p className="micro-label">ÁREA DA CERIMONIALISTA</p>
             <h1 className="font-editorial mt-1.5 text-3xl font-medium italic text-ink">
-              Acesso ao Painel
+              {isSignUpMode ? 'Criar Conta Assessoria' : 'Painel da Assessoria'}
             </h1>
           </div>
 
-          {/* 2 Abas Limpas de Login */}
-          <div className="mt-6 grid grid-cols-2 gap-1.5 rounded-2xl border border-hairline bg-paper p-1">
+          <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-2xl border border-hairline bg-paper p-1">
             <button
               type="button"
               onClick={() => {
@@ -717,28 +855,42 @@ export function AdminPage() {
                   : 'text-warmgray hover:text-ink'
               }`}
             >
-              Assessoria / Cerimonialista
+              E-mail e Senha
             </button>
             <button
               type="button"
               onClick={() => {
-                setLoginTab('pin');
+                setLoginTab('assistente');
                 setAuthError('');
               }}
               className={`rounded-xl py-2.5 text-xs font-semibold transition ${
-                loginTab === 'pin'
+                loginTab === 'assistente'
                   ? 'bg-white text-olive shadow-sm'
                   : 'text-warmgray hover:text-ink'
               }`}
             >
-              Acesso Noivos / Assistente
+              Assistente (PIN)
             </button>
           </div>
 
           {loginTab === 'assessoria' ? (
-            <form onSubmit={handleEmailLogin} className="mt-5 space-y-3.5">
+            <form onSubmit={handleEmailAuth} className="mt-5 space-y-3.5">
+              {isSignUpMode && (
+                <div>
+                  <label className="micro-label block">Nome da sua Assessoria</label>
+                  <input
+                    type="text"
+                    required
+                    value={nomeAssessoriaInput}
+                    onChange={(e) => setNomeAssessoriaInput(e.target.value)}
+                    placeholder="Ex.: Atelier dos Sonhos Eventos"
+                    className="mt-1 w-full rounded-2xl border border-hairline bg-paper/70 px-4 py-3 text-sm text-ink focus:border-olive focus:bg-white focus:outline-none"
+                  />
+                </div>
+              )}
+
               <div>
-                <label className="micro-label block">E-mail da Cerimonialista</label>
+                <label className="micro-label block">E-mail</label>
                 <div className="relative mt-1">
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-warmgray" />
                   <input
@@ -763,7 +915,7 @@ export function AdminPage() {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    autoComplete="current-password"
+                    autoComplete={isSignUpMode ? 'new-password' : 'current-password'}
                     value={passwordInput}
                     onChange={(e) => {
                       setPasswordInput(e.target.value);
@@ -793,36 +945,42 @@ export function AdminPage() {
                 </p>
               )}
 
+              {authSuccessMsg && (
+                <p className="rounded-xl bg-olive-soft px-3 py-2 text-xs font-medium text-olive">
+                  {authSuccessMsg}
+                </p>
+              )}
+
               <button
                 type="submit"
                 disabled={authLoading}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-olive px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.18em] text-white transition hover:bg-olive-hover disabled:opacity-60"
               >
-                {authLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : null}
-                Entrar na Assessoria
+                {authLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {isSignUpMode ? 'Criar Conta Grátis' : 'Entrar no Painel'}
               </button>
 
-              <p className="text-center text-[11px] text-warmgray">
-                Prefere entrar com PIN rápido? Use a aba{' '}
+              <p className="text-center text-xs text-warmgray">
+                {isSignUpMode ? 'Já tem conta?' : 'Nova assessoria?'}{' '}
                 <button
                   type="button"
-                  onClick={() => setLoginTab('pin')}
+                  onClick={() => {
+                    setIsSignUpMode((v) => !v);
+                    setAuthError('');
+                    setAuthSuccessMsg('');
+                  }}
                   className="font-semibold text-olive underline"
                 >
-                  Acesso por PIN
+                  {isSignUpMode ? 'Fazer login' : 'Cadastrar nova conta'}
                 </button>
-                .
               </p>
             </form>
           ) : (
-            <form onSubmit={handlePinSubmit} className="mt-5 space-y-3.5">
+            <form onSubmit={handleAssistantPinLogin} className="mt-5 space-y-3.5">
               <p className="text-center text-xs leading-relaxed text-warmgray">
-                Digite o <strong>PIN exclusivo do seu evento</strong> (Noivos) ou
-                o PIN da <strong>Assessoria / Assistente</strong>.
+                Digite o <strong>PIN pessoal de Assistente</strong> fornecido pela sua
+                cerimonialista.
               </p>
-
               <input
                 type="password"
                 inputMode="numeric"
@@ -832,32 +990,36 @@ export function AdminPage() {
                   setPinInput(e.target.value);
                   if (pinError) setPinError('');
                 }}
-                placeholder="Digite seu PIN"
+                placeholder="PIN do Assistente"
                 className="w-full rounded-2xl border border-hairline bg-paper/70 px-4 py-3.5 text-center text-base font-semibold tracking-[0.28em] text-ink placeholder:text-xs placeholder:font-normal placeholder:tracking-normal placeholder:text-warmgray/75 focus:border-olive focus:bg-white focus:outline-none"
               />
-
               {pinError && (
                 <p className="rounded-xl bg-red-50 px-3 py-2 text-center text-xs font-medium text-red-700">
                   {pinError}
                 </p>
               )}
-
               <button
                 type="submit"
                 className="w-full rounded-2xl bg-olive px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.18em] text-white transition hover:bg-olive-hover"
               >
-                Acessar por PIN
+                Entrar como Assistente
               </button>
             </form>
           )}
 
-          <div className="mt-5 text-center">
+          <div className="mt-6 space-y-2 border-t border-hairline pt-4 text-center">
+            <Link
+              to="/noivos"
+              className="block text-xs font-semibold text-olive hover:underline"
+            >
+              É noivo(a)? Acesse o Portal dos Noivos →
+            </Link>
             <Link
               to="/"
               className="inline-flex items-center gap-1.5 text-xs text-warmgray hover:text-ink"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Voltar ao site inicial
+              Voltar à página inicial
             </Link>
           </div>
         </motion.div>
@@ -865,8 +1027,11 @@ export function AdminPage() {
     );
   }
 
-  // Modo Escritório da Assessoria vs Dentro de um Evento
-  const inEventWorkspace = Boolean(selectedEvento);
+  const brandName =
+    role === 'noivos'
+      ? 'Portal do Casamento'
+      : perfil?.nome_assessoria || config.nome_assessoria || 'Minha Assessoria';
+  const brandLogo = role === 'noivos' ? '' : perfil?.logo_url || '';
 
   const roleBadgeLabel =
     role === 'noivos'
@@ -874,29 +1039,27 @@ export function AdminPage() {
       : role === 'assistente'
         ? currentAssistant?.nome || 'Assistente'
         : authUserEmail
-          ? 'Assessoria (E-mail)'
+          ? authUserEmail
           : 'Assessoria Master';
 
   const renderSidebarContent = (onSelectItem?: () => void) => (
     <div className="flex h-full flex-col justify-between p-4">
       <div className="space-y-5">
         <div className="border-b border-hairline pb-4">
-          {config.logo_url && (
+          {brandLogo && (
             <img
-              src={config.logo_url}
-              alt={config.nome_assessoria || 'Assessoria'}
+              src={brandLogo}
+              alt={brandName}
               className="mb-2 h-10 w-auto object-contain"
             />
           )}
-          <p className="micro-label">
-            {config.nome_assessoria || 'ASSESSORIA & CERIMONIAL'}
-          </p>
+          <p className="micro-label truncate">{brandName}</p>
           <p className="font-editorial mt-0.5 text-2xl font-medium italic text-ink">
             {inEventWorkspace && selectedEvento
               ? selectedEvento.nomes_noivos
               : 'Escritório'}
           </p>
-          <span className="mt-1.5 inline-block rounded-full bg-olive-soft px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-olive">
+          <span className="mt-1.5 inline-block max-w-full truncate rounded-full bg-olive-soft px-2.5 py-0.5 text-[10px] font-semibold text-olive">
             {roleBadgeLabel}
           </span>
 
@@ -915,7 +1078,7 @@ export function AdminPage() {
           )}
         </div>
 
-        {/* Navegação do Escritório (Apenas Assessoria/Assistente sem evento aberto) */}
+        {/* Navegação do Escritório (Apenas Assessoria/Assistente) */}
         {!inEventWorkspace && isAssessoriaMode && (
           <div className="space-y-1">
             <p className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-warmgray">
@@ -946,7 +1109,7 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* Navegação de um Evento Específico */}
+        {/* Navegação do Evento */}
         {inEventWorkspace && (
           <div className="space-y-5">
             {visibleEventGroups.map((group) => (
@@ -1003,18 +1166,21 @@ export function AdminPage() {
       'Evento'
     : visibleOfficeItems.find((i) => i.id === officeTab)?.label || 'Assessoria';
 
+  const safeOwnerId = ownerId || selectedEvento?.owner_id || '';
+
   return (
     <div className="flex min-h-[100dvh] bg-paper">
       {selectedEvento && editingOpenEventoModal && (
         <EventWizardModal
           isOpen={editingOpenEventoModal}
+          ownerId={safeOwnerId}
           editingEvento={selectedEvento}
           existingEventos={eventos}
           assistentes={assistentes}
           pinAssessoria={config.pin_assessoria || '9999'}
           onClose={() => setEditingOpenEventoModal(false)}
           onSaved={async () => {
-            await loadOfficeData();
+            await loadScopeContext();
           }}
         />
       )}
@@ -1089,7 +1255,7 @@ export function AdminPage() {
                 <p className="micro-label hidden sm:block">
                   {inEventWorkspace && selectedEvento
                     ? `${selectedEvento.nomes_noivos} · /e/${selectedEvento.slug}`
-                    : config.nome_assessoria || 'PAINEL DA ASSESSORIA'}
+                    : brandName}
                 </p>
                 <h1 className="font-editorial text-xl font-medium italic text-ink sm:text-2xl">
                   {activeHeaderTitle}
@@ -1169,7 +1335,11 @@ export function AdminPage() {
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <Link
-                  to="/orcamento"
+                  to={
+                    perfil?.slug_orcamento
+                      ? `/orcamento/${perfil.slug_orcamento}`
+                      : '/orcamento'
+                  }
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 rounded-full border border-hairline bg-paper px-3 py-1.5 text-xs font-medium text-ink hover:border-olive/40"
@@ -1184,24 +1354,31 @@ export function AdminPage() {
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
           {/* CONTEÚDO DO ESCRITÓRIO DA ASSESSORIA */}
-          {!inEventWorkspace && isAssessoriaMode && (
+          {!inEventWorkspace && isAssessoriaMode && safeOwnerId && (
             <>
               {officeTab === 'eventos' && (
                 <AdminEventsTab
+                  ownerId={safeOwnerId}
                   eventos={eventos}
                   assistentes={assistentes}
                   pinAssessoria={config.pin_assessoria || '9999'}
                   onOpenEvento={handleOpenEvento}
-                  onRefresh={loadOfficeData}
+                  onRefresh={loadScopeContext}
                 />
               )}
 
               {officeTab === 'crm' && (
-                <AdminCrmTab leads={leads} onRefresh={loadOfficeData} />
+                <AdminCrmTab
+                  ownerId={safeOwnerId}
+                  slugOrcamento={perfil?.slug_orcamento}
+                  leads={leads}
+                  onRefresh={loadScopeContext}
+                />
               )}
 
               {officeTab === 'modelos' && (
                 <AdminTemplatesTab
+                  ownerId={safeOwnerId}
                   modelos={modelos}
                   eventos={eventos}
                   onRefresh={refreshActiveScope}
@@ -1210,11 +1387,14 @@ export function AdminPage() {
 
               {officeTab === 'assistentes' && role === 'cerimonialista' && (
                 <AdminAssistantsTab
+                  ownerId={safeOwnerId}
+                  perfil={perfil}
                   config={config}
                   eventos={eventos}
                   assistentes={assistentes}
+                  onPerfilSaved={(updated) => setPerfil(updated)}
                   onConfigSaved={(updated) => setConfig(updated)}
-                  onRefresh={loadOfficeData}
+                  onRefresh={loadScopeContext}
                 />
               )}
             </>
@@ -1248,7 +1428,7 @@ export function AdminPage() {
                       ranking={ranking}
                       onConfigSaved={(updated) => setConfig(updated)}
                       onEventoSaved={async () => {
-                        await loadOfficeData();
+                        await loadScopeContext();
                       }}
                       onOpenEventSettings={
                         isAssessoriaMode
@@ -1288,7 +1468,7 @@ export function AdminPage() {
                   {safeEventTab === 'missions' && (
                     <AdminMissionsTab
                       missoes={missoes}
-                      onRefresh={loadOfficeData}
+                      onRefresh={loadScopeContext}
                     />
                   )}
 
@@ -1353,7 +1533,7 @@ export function AdminPage() {
                     />
                   )}
 
-                  {safeEventTab === 'contrato' && (
+                  {safeEventTab === 'contrato' && role !== 'noivos' && (
                     <AdminContractTasksTab
                       eventoId={selectedEvento.id}
                       config={activeEventConfig}

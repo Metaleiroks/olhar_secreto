@@ -23,6 +23,7 @@ import {
   checkEventAvailability,
   resolveEventoAndConfig,
 } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { POINTS_PER_QUIZ_HIT } from '../lib/ranking';
 import { GuestBottomNav, LAST_CARD_CODE_KEY } from '../components/GuestBottomNav';
 import { EventUnavailableScreen } from '../components/EventUnavailableScreen';
@@ -33,6 +34,7 @@ export function QuizPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [perguntas, setPerguntas] = useState<QuizPergunta[]>([]);
 

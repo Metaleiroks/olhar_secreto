@@ -15,6 +15,8 @@ import type { LeadEtapa, LeadOrcamento } from '../../types/database';
 import { buildWhatsappUrl, formatCurrencyBRL, supabase } from '../../lib/supabase';
 
 interface AdminCrmTabProps {
+  ownerId: string;
+  slugOrcamento?: string | null;
   leads: LeadOrcamento[];
   onRefresh: () => Promise<void>;
 }
@@ -40,7 +42,12 @@ function normalizeStage(raw: string): LeadEtapa {
   return 'novo';
 }
 
-export function AdminCrmTab({ leads, onRefresh }: AdminCrmTabProps) {
+export function AdminCrmTab({
+  ownerId,
+  slugOrcamento,
+  leads,
+  onRefresh,
+}: AdminCrmTabProps) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
 
@@ -55,8 +62,12 @@ export function AdminCrmTab({ leads, onRefresh }: AdminCrmTabProps) {
 
   const [busy, setBusy] = useState(false);
 
+  const quotePath = slugOrcamento
+    ? `/orcamento/${slugOrcamento}`
+    : '/orcamento';
+
   async function handleCopyQuoteLink() {
-    const url = `${window.location.origin}/orcamento`;
+    const url = `${window.location.origin}${quotePath}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
@@ -81,6 +92,7 @@ export function AdminCrmTab({ leads, onRefresh }: AdminCrmTabProps) {
         orcamento_estimado: Number(orcamentoEstimado) || 0,
         observacoes: observacoes.trim(),
         etapa: 'novo',
+        owner_id: ownerId,
       });
       if (error) throw error;
       setShowNewModal(false);
@@ -129,8 +141,9 @@ export function AdminCrmTab({ leads, onRefresh }: AdminCrmTabProps) {
             Funil de Vendas &amp; Orçamentos ({leads.length})
           </h2>
           <p className="mt-1 text-xs text-warmgray">
-            Compartilhe o link público <span className="font-mono">/orcamento</span>{' '}
-            para que interessados entrem direto na coluna Novo.
+            Compartilhe o link exclusivo{' '}
+            <span className="font-mono">{quotePath}</span> para que interessados
+            entrem direto na coluna Novo.
           </p>
         </div>
 

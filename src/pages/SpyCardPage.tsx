@@ -31,6 +31,7 @@ import {
   LAST_EVENT_SLUG_KEY,
   mergeConfigWithEvento,
 } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { computeLiveRanking } from '../lib/ranking';
 import { flushOfflineQueue, getQueuedCaptures } from '../lib/offlineQueue';
 import { GuestNameModal } from '../components/GuestNameModal';
@@ -53,6 +54,7 @@ export function SpyCardPage() {
   const [loadError, setLoadError] = useState('');
 
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [cartao, setCartao] = useState<Cartao | null>(null);
   const [missoesDoCartao, setMissoesDoCartao] = useState<Missao[]>([]);

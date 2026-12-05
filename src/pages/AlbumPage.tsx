@@ -9,6 +9,7 @@ import {
   checkEventAvailability,
   resolveEventoAndConfig,
 } from '../lib/eventoScope';
+import { useEventTheme } from '../lib/eventThemes';
 import { downloadEnviosAsZip } from '../lib/zipDownload';
 import { StoriesViewer } from '../components/StoriesViewer';
 import { GuestBottomNav } from '../components/GuestBottomNav';
@@ -20,6 +21,7 @@ export function AlbumPage() {
   const { slug } = useParams<{ slug?: string }>();
   const [loading, setLoading] = useState(true);
   const [evento, setEvento] = useState<Evento | null>(null);
+  useEventTheme(evento?.tema_cor);
   const [config, setConfig] = useState<ConfiguracaoCasamento>(DEFAULT_CONFIG);
   const [envios, setEnvios] = useState<Envio[]>([]);
   const [activeTab, setActiveTab] = useState<AlbumFilterTab>('tudo');

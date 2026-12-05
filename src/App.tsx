@@ -1,9 +1,13 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
+import { LandingPage } from './pages/LandingPage';
 import { HomePage } from './pages/HomePage';
 import { SpyCardPage } from './pages/SpyCardPage';
 
+const NoivosLoginPage = lazy(() =>
+  import('./pages/NoivosLoginPage').then((m) => ({ default: m.NoivosLoginPage }))
+);
 const AlbumPage = lazy(() =>
   import('./pages/AlbumPage').then((m) => ({ default: m.AlbumPage }))
 );
@@ -66,7 +70,14 @@ export function App() {
     <BrowserRouter>
       <Suspense fallback={<PageLoader />}>
         <Routes>
-          {/* Rotas isoladas por evento (/e/:slug/*) */}
+          {/* Rota Raiz Comercial + Portais de Entrada */}
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/noivos" element={<NoivosLoginPage />} />
+
+          {/* Acesso direto por código do cartão */}
+          <Route path="/m/:codigo" element={<SpyCardPage />} />
+
+          {/* Portais de eventos 100% isolados por slug (/e/:slug/*) */}
           <Route path="/e/:slug" element={<HomePage />} />
           <Route path="/e/:slug/m/:codigo" element={<SpyCardPage />} />
           <Route path="/e/:slug/album" element={<AlbumPage />} />
@@ -83,25 +94,9 @@ export function App() {
           <Route path="/e/:slug/telao" element={<TelaoPage />} />
           <Route path="/e/:slug/resumo" element={<ResumoPage />} />
 
-          {/* Rotas padrão / fallback para o evento padrão (vitoria-e-luis) */}
-          <Route path="/" element={<HomePage />} />
-          <Route path="/m/:codigo" element={<SpyCardPage />} />
-          <Route path="/album" element={<AlbumPage />} />
-          <Route path="/cardapio" element={<CardapioPage />} />
-          <Route path="/guia" element={<GuiaPage />} />
-          <Route path="/gravata" element={<GravataPage />} />
-          <Route path="/musica" element={<MusicaPage />} />
-          <Route path="/recados" element={<RecadosPage />} />
-          <Route path="/quiz" element={<QuizPage />} />
-          <Route path="/mesas" element={<MesasPage />} />
-          <Route path="/rsvp" element={<RsvpPage />} />
-          <Route path="/recepcao" element={<RecepcaoPage />} />
-          <Route path="/dj" element={<DjPage />} />
-          <Route path="/telao" element={<TelaoPage />} />
-          <Route path="/resumo" element={<ResumoPage />} />
-
-          {/* Rotas globais da assessoria / CRM / Admin */}
+          {/* Orçamentos por Assessoria e Painel Admin SaaS */}
           <Route path="/orcamento" element={<OrcamentoPage />} />
+          <Route path="/orcamento/:slugAssessoria" element={<OrcamentoPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

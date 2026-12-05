@@ -70,8 +70,8 @@ export const EVENT_MODULE_DEFINITIONS: EventModuleDefinition[] = [
   },
   {
     key: 'financeiro_contrato',
-    question: 'Os noivos terão acesso a Financeiro & Contrato?',
-    shortLabel: 'Financeiro & Contrato',
+    question: 'Os noivos terão acesso ao Controle Financeiro?',
+    shortLabel: 'Financeiro',
   },
 ];
 
@@ -108,6 +108,8 @@ export function normalizeEvento(row: Record<string, unknown>): Evento {
     modulos_ativos: normalizeModulosAtivos(
       (row.modulos_ativos as Partial<ModulosAtivos> | null | undefined) ?? undefined
     ),
+    tema_cor: row.tema_cor ? String(row.tema_cor) : 'rosa',
+    owner_id: row.owner_id ? String(row.owner_id) : null,
     criado_em: row.criado_em ? String(row.criado_em) : undefined,
     ativo_inicio: row.ativo_inicio ? String(row.ativo_inicio) : null,
     ativo_fim: row.ativo_fim ? String(row.ativo_fim) : null,

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -8,11 +8,12 @@ import {
   KeyRound,
   Layers,
   Loader2,
+  Palette,
   Sparkles,
   Wand2,
   X,
 } from 'lucide-react';
-import type { Assistente, Evento, ModulosAtivos } from '../../types/database';
+import type { Assistente, Evento, ModulosAtivos, TemaCorKey } from '../../types/database';
 import {
   DEFAULT_MODULOS_ATIVOS,
   EVENT_MODULE_DEFINITIONS,
@@ -21,10 +22,12 @@ import {
   normalizeModulosAtivos,
   slugifyEventName,
 } from '../../lib/eventoScope';
+import { EVENT_THEME_LIST, resolveEventThemeKey } from '../../lib/eventThemes';
 import { supabase } from '../../lib/supabase';
 
 interface EventWizardModalProps {
   isOpen: boolean;
+  ownerId: string;
   editingEvento: Evento | null;
   existingEventos: Evento[];
   assistentes: Assistente[];
@@ -63,6 +66,7 @@ function toIsoOrNull(localVal: string): string | null {
 
 export function EventWizardModal({
   isOpen,
+  ownerId,
   editingEvento,
   existingEventos,
   assistentes,
@@ -89,9 +93,12 @@ export function EventWizardModal({
   const [status, setStatus] = useState(
     editingEvento?.status || 'Em planejamento'
   );
+  const [temaCor, setTemaCor] = useState<TemaCorKey>(() =>
+    resolveEventThemeKey(editingEvento?.tema_cor)
+  );
 
-  // PINs & Segurança
-  const usedPinsSet = useMemo(() => {
+  // Pool global de PINs já usados em TODO o banco SaaS (evita colisões multi-tenant)
+  const [globalPinsUsed, setGlobalPinsUsed] = useState<Set<string>>(() => {
     const set = new Set<string>();
     if (pinAssessoria.trim()) set.add(pinAssessoria.trim());
     for (const a of assistentes) {
@@ -100,17 +107,78 @@ export function EventWizardModal({
     for (const ev of existingEventos) {
       if (editingEvento && ev.id === editingEvento.id) continue;
       if (ev.pin_noivos?.trim()) set.add(ev.pin_noivos.trim());
+      if (ev.pin_recepcao?.trim()) set.add(ev.pin_recepcao.trim());
+      if (ev.pin_dj?.trim()) set.add(ev.pin_dj.trim());
     }
     return set;
-  }, [assistentes, existingEventos, editingEvento, pinAssessoria]);
+  });
 
-  const [pinNoivos, setPinNoivos] = useState(() =>
-    editingEvento?.pin_noivos || generateRandomUniquePin(new Set(usedPinsSet), 4)
-  );
-  const [pinRecepcao, setPinRecepcao] = useState(
-    editingEvento?.pin_recepcao || '2222'
-  );
-  const [pinDj, setPinDj] = useState(editingEvento?.pin_dj || '3333');
+  // Gera 3 PINs únicos distintos de cara (sem padrões fixos 1234/2222/3333)
+  const initialRandomPins = useMemo(() => {
+    const tempUsed = new Set(globalPinsUsed);
+    const pNoivos =
+      editingEvento?.pin_noivos || generateRandomUniquePin(tempUsed, 4);
+    tempUsed.add(pNoivos);
+    const pRec =
+      editingEvento?.pin_recepcao || generateRandomUniquePin(tempUsed, 4);
+    tempUsed.add(pRec);
+    const pDj = editingEvento?.pin_dj || generateRandomUniquePin(tempUsed, 4);
+    return { pNoivos, pRec, pDj };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingEvento?.id]);
+
+  const [pinNoivos, setPinNoivos] = useState(initialRandomPins.pNoivos);
+  const [pinRecepcao, setPinRecepcao] = useState(initialRandomPins.pRec);
+  const [pinDj, setPinDj] = useState(initialRandomPins.pDj);
+
+  // Carrega todos os PINs de todos os tenants do Supabase ao abrir o wizard
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    async function fetchGlobalPins() {
+      const [evRes, assRes] = await Promise.all([
+        supabase.from('eventos').select('id, pin_noivos, pin_recepcao, pin_dj'),
+        supabase.from('assistentes').select('pin'),
+      ]);
+      if (cancelled) return;
+      const used = new Set<string>();
+      if (pinAssessoria.trim()) used.add(pinAssessoria.trim());
+      for (const a of assRes.data ?? []) {
+        if (a.pin) used.add(String(a.pin).trim());
+      }
+      for (const row of evRes.data ?? []) {
+        if (editingEvento && String(row.id) === editingEvento.id) continue;
+        if (row.pin_noivos) used.add(String(row.pin_noivos).trim());
+        if (row.pin_recepcao) used.add(String(row.pin_recepcao).trim());
+        if (row.pin_dj) used.add(String(row.pin_dj).trim());
+      }
+      setGlobalPinsUsed(used);
+
+      // Se é novo evento e por acaso algum dos 3 gerados inicialmente colidiu com outro tenant no Supabase, regenera
+      if (!editingEvento) {
+        const pool = new Set(used);
+        setPinNoivos((curr) => {
+          const val = !curr || pool.has(curr) ? generateRandomUniquePin(pool, 4) : curr;
+          pool.add(val);
+          return val;
+        });
+        setPinRecepcao((curr) => {
+          const val = !curr || pool.has(curr) ? generateRandomUniquePin(pool, 4) : curr;
+          pool.add(val);
+          return val;
+        });
+        setPinDj((curr) => {
+          const val = !curr || pool.has(curr) ? generateRandomUniquePin(pool, 4) : curr;
+          pool.add(val);
+          return val;
+        });
+      }
+    }
+    fetchGlobalPins().catch(console.error);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, editingEvento, pinAssessoria]);
 
   // Validade & Álbum
   const [ativoInicio, setAtivoInicio] = useState(() =>
@@ -139,22 +207,24 @@ export function EventWizardModal({
   if (!isOpen) return null;
 
   const pinConflictReason = (() => {
-    const clean = pinNoivos.trim();
-    if (!clean) return 'Informe o PIN exclusivo dos noivos.';
-    if (clean === pinAssessoria.trim()) {
-      return `O PIN "${clean}" já é o PIN Master da Assessoria.`;
+    const pN = pinNoivos.trim();
+    const pR = pinRecepcao.trim();
+    const pD = pinDj.trim();
+
+    if (!pN || !pR || !pD) {
+      return 'Preencha os 3 PINs (Noivos, Recepção e DJ).';
     }
-    const matchingAss = assistentes.find((a) => a.pin?.trim() === clean);
-    if (matchingAss) {
-      return `O PIN "${clean}" já está em uso pelo assistente "${matchingAss.nome}".`;
+    if (pN === pR || pN === pD || pR === pD) {
+      return 'Os PINs de Noivos, Recepção e DJ deste evento devem ser diferentes entre si.';
     }
-    const matchingEv = existingEventos.find(
-      (ev) =>
-        (!editingEvento || ev.id !== editingEvento.id) &&
-        ev.pin_noivos?.trim() === clean
-    );
-    if (matchingEv) {
-      return `O PIN "${clean}" já está em uso pelo evento "${matchingEv.nomes_noivos}".`;
+    for (const [label, val] of [
+      ['Noivos', pN],
+      ['Recepção', pR],
+      ['DJ', pD],
+    ] as const) {
+      if (globalPinsUsed.has(val)) {
+        return `O PIN "${val}" (${label}) já está em uso em outro evento ou perfil do sistema.`;
+      }
     }
     return '';
   })();
@@ -172,9 +242,29 @@ export function EventWizardModal({
     }
   }
 
-  function handleGenerateUniquePin() {
-    const generated = generateRandomUniquePin(new Set(usedPinsSet), 4);
-    setPinNoivos(generated);
+  function handleRegenerateAllPins() {
+    const pool = new Set(globalPinsUsed);
+    const p1 = generateRandomUniquePin(pool, 4);
+    pool.add(p1);
+    const p2 = generateRandomUniquePin(pool, 4);
+    pool.add(p2);
+    const p3 = generateRandomUniquePin(pool, 4);
+    setPinNoivos(p1);
+    setPinRecepcao(p2);
+    setPinDj(p3);
+    setErrorMsg('');
+  }
+
+  function handleRegenerateSinglePin(target: 'noivos' | 'recepcao' | 'dj') {
+    const pool = new Set(globalPinsUsed);
+    if (target !== 'noivos' && pinNoivos.trim()) pool.add(pinNoivos.trim());
+    if (target !== 'recepcao' && pinRecepcao.trim()) pool.add(pinRecepcao.trim());
+    if (target !== 'dj' && pinDj.trim()) pool.add(pinDj.trim());
+
+    const generated = generateRandomUniquePin(pool, 4);
+    if (target === 'noivos') setPinNoivos(generated);
+    else if (target === 'recepcao') setPinRecepcao(generated);
+    else setPinDj(generated);
     setErrorMsg('');
   }
 
@@ -220,22 +310,75 @@ export function EventWizardModal({
     setErrorMsg('');
 
     try {
+      // Validação final direto no banco antes de gravar (evita race / colisão SaaS)
+      const [evPinsRes, assPinsRes] = await Promise.all([
+        supabase.from('eventos').select('id, slug, pin_noivos, pin_recepcao, pin_dj'),
+        supabase.from('assistentes').select('pin'),
+      ]);
+
+      const cleanSlug = slugifyEventName(slug.trim());
+      for (const row of evPinsRes.data ?? []) {
+        if (editingEvento && String(row.id) === editingEvento.id) continue;
+        if (String(row.slug || '').toLowerCase() === cleanSlug) {
+          throw new Error(`O link "/e/${cleanSlug}" já existe em outro evento.`);
+        }
+        const rowPins = [row.pin_noivos, row.pin_recepcao, row.pin_dj].map((x) =>
+          String(x || '').trim()
+        );
+        for (const p of [pinNoivos.trim(), pinRecepcao.trim(), pinDj.trim()]) {
+          if (p && rowPins.includes(p)) {
+            throw new Error(
+              `O PIN "${p}" já pertence a outro evento. Clique em "Gerar PINs únicos".`
+            );
+          }
+        }
+      }
+      for (const row of assPinsRes.data ?? []) {
+        const p = String(row.pin || '').trim();
+        if (p && [pinNoivos.trim(), pinRecepcao.trim(), pinDj.trim()].includes(p)) {
+          throw new Error(`O PIN "${p}" pertence a um assistente cadastrado.`);
+        }
+      }
+
+      // Garante perfil da assessoria para este ownerId antes do primeiro evento
+      if (ownerId) {
+        const { data: existingPerfil } = await supabase
+          .from('perfis_assessoria')
+          .select('user_id')
+          .eq('user_id', ownerId)
+          .maybeSingle();
+
+        if (!existingPerfil) {
+          await supabase.from('perfis_assessoria').upsert(
+            {
+              user_id: ownerId,
+              nome_assessoria: 'Minha Assessoria',
+              logo_url: '',
+              slug_orcamento: slugifyEventName(ownerId.slice(0, 8)),
+            },
+            { onConflict: 'user_id' }
+          );
+        }
+      }
+
       const payload = {
         nomes_noivos: nomesNoivos.trim(),
-        slug: slugifyEventName(slug.trim()),
+        slug: cleanSlug,
         tipo_evento: tipoEvento,
         data_evento: dataEvento.trim(),
         local_evento: localEvento.trim(),
         qtd_convidados: Number(qtdConvidados) || 0,
         status,
+        tema_cor: temaCor,
         pin_noivos: pinNoivos.trim(),
-        pin_recepcao: pinRecepcao.trim() || '2222',
-        pin_dj: pinDj.trim() || '3333',
+        pin_recepcao: pinRecepcao.trim(),
+        pin_dj: pinDj.trim(),
         modulos_ativos: modulosAtivos,
         ativo_inicio: toIsoOrNull(ativoInicio),
         ativo_fim: toIsoOrNull(ativoFim),
         album_vitalicio: albumVitalicio,
         album_expira_em: albumVitalicio ? null : toIsoOrNull(albumExpiraEm),
+        owner_id: editingEvento?.owner_id || ownerId,
       };
 
       let savedRow: Record<string, unknown> | null = null;
@@ -291,7 +434,7 @@ export function EventWizardModal({
               {step === 1
                 ? editingEvento
                   ? `Editar: ${editingEvento.nomes_noivos}`
-                  : 'Dados do Casal, PINs & Validade'
+                  : 'Dados, Tema de Cores & PINs Únicos'
                 : 'Escolha dos Módulos Ativos'}
             </h2>
           </div>
@@ -317,7 +460,7 @@ export function EventWizardModal({
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
-            1. Dados, PINs &amp; Validade
+            1. Dados, Tema, PINs &amp; Validade
           </button>
           <button
             type="button"
@@ -337,7 +480,6 @@ export function EventWizardModal({
           </button>
         </div>
 
-        {/* Corpo com scroll */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-5">
           {step === 1 ? (
             <div className="space-y-4">
@@ -444,56 +586,134 @@ export function EventWizardModal({
                 </div>
               </div>
 
-              {/* PINs Isolados + Validação de PIN Único */}
+              {/* Seletor Visual de Tema / Paleta do Evento (6 opções prontas) */}
+              <div className="rounded-2xl border border-hairline bg-paper/55 p-4">
+                <p className="micro-label flex items-center gap-1.5">
+                  <Palette className="h-3.5 w-3.5 text-olive" />
+                  TEMA / PALETA DO EVENTO
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {EVENT_THEME_LIST.map((preset) => {
+                    const selected = temaCor === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setTemaCor(preset.id)}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                          selected
+                            ? 'border-olive bg-white shadow-sm ring-1 ring-olive/35'
+                            : 'border-hairline bg-white/75 hover:bg-white'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-ink">
+                            {preset.label}
+                          </p>
+                          <div className="mt-1 flex items-center gap-1">
+                            <span
+                              style={{ backgroundColor: preset.primary }}
+                              className="h-3 w-3 rounded-full border border-black/10"
+                            />
+                            <span
+                              style={{ backgroundColor: preset.badge }}
+                              className="h-3 w-3 rounded-full border border-black/10"
+                            />
+                            <span
+                              style={{ backgroundColor: preset.bg }}
+                              className="h-3 w-3 rounded-full border border-black/15"
+                            />
+                          </div>
+                        </div>
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0 text-olive" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* PINs Únicos para Todos os Profissionais (sem colisões) */}
               <div className="rounded-2xl border border-hairline bg-paper/55 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="micro-label flex items-center gap-1.5">
                     <KeyRound className="h-3.5 w-3.5 text-olive" />
-                    PINS DE ACESSO DO EVENTO
+                    PINS ÚNICOS DO EVENTO
                   </p>
                   <button
                     type="button"
-                    onClick={handleGenerateUniquePin}
+                    onClick={handleRegenerateAllPins}
                     className="inline-flex items-center gap-1 rounded-full bg-olive-soft px-3 py-1 text-[11px] font-semibold text-olive transition hover:bg-olive hover:text-white"
                   >
                     <Wand2 className="h-3 w-3" />
-                    Gerar PIN único automático
+                    Gerar PINs únicos automáticos
                   </button>
                 </div>
 
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="micro-label block">PIN dos Noivos *</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={8}
-                      value={pinNoivos}
-                      onChange={(e) => setPinNoivos(e.target.value)}
-                      className={`mt-1 w-full rounded-xl border bg-white px-3 py-2 text-center font-mono text-sm font-bold tracking-widest focus:outline-none ${
-                        pinConflictReason ? 'border-red-400 text-red-700' : 'border-hairline text-ink focus:border-olive'
-                      }`}
-                    />
+                    <div className="mt-1 flex gap-1">
+                      <input
+                        type="text"
+                        required
+                        maxLength={8}
+                        value={pinNoivos}
+                        onChange={(e) => setPinNoivos(e.target.value)}
+                        className="w-full rounded-xl border border-hairline bg-white px-2.5 py-2 text-center font-mono text-sm font-bold tracking-widest text-ink focus:border-olive focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRegenerateSinglePin('noivos')}
+                        title="Gerar novo PIN único para Noivos"
+                        className="rounded-xl border border-hairline bg-white px-2 text-olive hover:bg-olive-soft"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
+
                   <div>
-                    <label className="micro-label block">PIN Recepção</label>
-                    <input
-                      type="text"
-                      maxLength={8}
-                      value={pinRecepcao}
-                      onChange={(e) => setPinRecepcao(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2 text-center font-mono text-sm font-semibold tracking-widest text-ink focus:border-olive focus:outline-none"
-                    />
+                    <label className="micro-label block">PIN Recepção *</label>
+                    <div className="mt-1 flex gap-1">
+                      <input
+                        type="text"
+                        required
+                        maxLength={8}
+                        value={pinRecepcao}
+                        onChange={(e) => setPinRecepcao(e.target.value)}
+                        className="w-full rounded-xl border border-hairline bg-white px-2.5 py-2 text-center font-mono text-sm font-semibold tracking-widest text-ink focus:border-olive focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRegenerateSinglePin('recepcao')}
+                        title="Gerar novo PIN único para Recepção"
+                        className="rounded-xl border border-hairline bg-white px-2 text-olive hover:bg-olive-soft"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
+
                   <div>
-                    <label className="micro-label block">PIN do DJ</label>
-                    <input
-                      type="text"
-                      maxLength={8}
-                      value={pinDj}
-                      onChange={(e) => setPinDj(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2 text-center font-mono text-sm font-semibold tracking-widest text-ink focus:border-olive focus:outline-none"
-                    />
+                    <label className="micro-label block">PIN do DJ *</label>
+                    <div className="mt-1 flex gap-1">
+                      <input
+                        type="text"
+                        required
+                        maxLength={8}
+                        value={pinDj}
+                        onChange={(e) => setPinDj(e.target.value)}
+                        className="w-full rounded-xl border border-hairline bg-white px-2.5 py-2 text-center font-mono text-sm font-semibold tracking-widest text-ink focus:border-olive focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRegenerateSinglePin('dj')}
+                        title="Gerar novo PIN único para DJ"
+                        className="rounded-xl border border-hairline bg-white px-2 text-olive hover:bg-olive-soft"
+                      >
+                        <Wand2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -539,7 +759,7 @@ export function EventWizardModal({
                       type="checkbox"
                       checked={albumVitalicio}
                       onChange={(e) => setAlbumVitalicio(e.target.checked)}
-                      className="h-4 w-4 rounded accent-[#B86B77]"
+                      className="h-4 w-4 rounded accent-[var(--color-primary)]"
                     />
                     <span>Álbum vitalício (disponível para sempre após o evento)</span>
                   </label>
@@ -622,7 +842,7 @@ export function EventWizardModal({
                         type="checkbox"
                         checked={enabled}
                         onChange={() => toggleModule(mod.key)}
-                        className="h-4 w-4 shrink-0 accent-[#B86B77]"
+                        className="h-4 w-4 shrink-0 accent-[var(--color-primary)]"
                       />
                     </label>
                   );
@@ -637,7 +857,6 @@ export function EventWizardModal({
             </div>
           )}
 
-          {/* Rodapé do Modal */}
           <div className="mt-6 flex items-center justify-between gap-3 border-t border-hairline pt-4">
             {step === 1 ? (
               <>
